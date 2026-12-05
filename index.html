@@ -167,7 +167,9 @@ input[type=text]{width:100%;background:#000;color:var(--ink);border:1px solid va
 /* review fixes */
 .mbtn:has(.lock)>span:nth-child(2),.mbtn:has(.badge)>span:nth-child(2){padding-right:62px}
 body.sheetOpen #toast{bottom:auto;top:calc(62px + env(safe-area-inset-top,0px))}
-body.nightMode .sheet{max-height:50%}
+@media (max-aspect-ratio:1/1){body.nightMode .sheet{max-height:50%}}
+/* wide screens: menus open as a side panel so the shop / map stays visible */
+@media (min-width:900px) and (min-aspect-ratio:5/4){.sheet{left:auto;right:12px;bottom:12px;top:64px;width:430px;max-height:none;border:1px solid var(--gold3);border-radius:16px}}
 </style>
 </head>
 <body>
@@ -1145,7 +1147,7 @@ const Day = {
   scentRow(s, sel, act, extra = '') {
     const st = S.stock[s.id] || 0;
     return '<button class="item' + (sel ? ' sel' : '') + (st <= 0 ? ' off' : '') + '" data-act="' + act + '" data-arg="' + s.id + '"' + (st <= 0 ? ' disabled' : '') + '>' +
-      '<span class="dot" style="background:' + VIBE_COLOR[s.vibe] + '"></span><span class="t"><b>' + esc(s.short) + (isRare(s) ? ' 💎' : '') + (this.serving && this.serving.rec.fav.includes(s.id) ? ' ❤️' : '') + '</b><small>' + (s.insp ? 'inspired by ' + esc(s.insp) + ' · ' : '') + s.vibe + ' · ' + st + ' in stock</small></span><span class="price">$' + scentPrice(s) + extra + '</span></button>';
+      '<span class="dot" style="background:' + VIBE_COLOR[s.vibe] + '"></span><span class="t"><b>' + esc(s.short) + (isRare(s) ? ' 💎' : '') + (this.serving && this.serving.rec.fav.includes(s.id) ? ' ❤️' : '') + '</b><small>' + (s.insp ? 'inspired by ' + esc(s.insp) + ' · ' : '') + s.vibe + ' · ' + st + ' in stock</small></span>' + (act === 'srvPick' ? (extra ? '<span class="price">' + extra + '</span>' : '') : '<span class="price">$' + scentPrice(s) + extra + '</span>') + '</button>';
   },
   candidates(c, n) {
     const all = allScents().filter(s => inStock(s.id));
@@ -1163,7 +1165,7 @@ const Day = {
     if (!list.length) h += '<div class="card">You are out of stock for this! Restock from Wayne in the morning, or tap "Show all scents".</div>';
     h += '<div class="list" style="margin-top:6px">' + list.map(s => this.scentRow(s, this.pickSel.includes(s.id), 'srvPick')).join('') + '</div>';
     if (c.pers === 'romantic') h += '<button class="toggle" data-act="srvWrap"><span>✨ Gift-wrap it (Romantics tip big for a perfect wrapped blend)</span><span class="sw' + (this.wrap ? ' on' : '') + '"></span></button>';
-    h += '<div class="row stickyAct"><button class="btn alt" data-act="srvMode" data-arg="main" style="flex:1">Back</button><button class="btn" data-act="srvBlend" style="flex:2"' + (this.pickSel.length === 3 ? '' : ' disabled') + '>⚗️ Blend it! (' + this.pickSel.length + '/3)</button></div>';
+    h += '<div class="row stickyAct"><button class="btn alt" data-act="srvMode" data-arg="main" style="flex:1">Back</button><button class="btn" data-act="srvBlend" style="flex:2"' + (this.pickSel.length === 3 ? '' : ' disabled') + '>⚗️ Blend it! (' + this.pickSel.length + '/3)' + (this.pickSel.length === 3 ? '<small>they pay about $' + this.blendPrice(this.pickSel, this.serving) + ' + tip</small>' : '<small>pick ' + (3 - this.pickSel.length) + ' more</small>') + '</button></div>';
     return h;
   },
   bottlePicker(c) {
@@ -1198,11 +1200,15 @@ const Day = {
     sfx('pour');
     this.blendFx = { t: 0, colors: ids.map(id => VIBE_COLOR[getScent(id).vibe]), done: () => { this.serving = null; this.finishBlend(c, ids); } };
   },
+  blendPrice(ids, c) {
+    let price = Math.min(c.want.budget, Math.round(ids.map(getScent).reduce((a, s) => a + scentPrice(s), 0) * .55 + 8));
+    if (c.pers === 'collector') price = Math.round(price * 1.6);
+    return price;
+  },
   finishBlend(c, ids) {
     let q = this.scoreBlend(ids, c);
     const ss = ids.map(getScent);
-    let price = Math.min(c.want.budget, Math.round(ss.reduce((a, s) => a + scentPrice(s), 0) * .55 + 8));
-    if (c.pers === 'collector') price = Math.round(price * 1.6);
+    const price = this.blendPrice(ids, c);
     this.complete(c, q, price, { fav: ids.some(id => c.rec.fav.includes(id)), ids, wrap: this.wrap });
   },
   autoServe(c) {
@@ -1481,6 +1487,7 @@ const Night = {
     this.buildUI(); this.resize();
     this.light = document.createElement('canvas');
     setTimeout(() => this.showPlan(), 350);
+    if (S.lastLayout && S.lastLayout.t.length) setTimeout(() => { if (Engine.mode === this && !this.towers.length) toast('🔁 Tap any floor tile to rebuild last night’s towers', 3500); }, 2600);
   },
   exit() { closeSheet(); },
   resize() {
@@ -1508,6 +1515,7 @@ const Night = {
       }
       waves.push(list);
     }
+    if (n <= 3) { const last = waves[waves.length - 1]; for (let i = 0; i < n + 2; i++) last.push({ k: 'speedy', elite: false, door: i % 2, rush: true }); }
     if (sc.boss) { const last = waves[waves.length - 1]; last.push({ k: 'king', elite: false, door: 0, boss: true }); last.push({ k: 'armored', elite: n > 5, door: 0 }, { k: 'armored', elite: n > 5, door: 1 }, { k: 'hoarder', elite: false, door: 1 }); }
     return waves;
   },
@@ -1531,6 +1539,7 @@ const Night = {
     this.state = 'wave';
     this.spawnQ = this.waves[this.wave].map(t => Object.assign({}, t)); this.spawnT = .3; this.wave++;
     banner('WAVE ' + this.wave + ' / ' + this.waves.length); sfx('alarm');
+    if (this.n <= 3 && this.wave === this.waves.length) setTimeout(() => { if (Engine.mode === this) { banner('⚠️ FINAL WAVE — THEY’RE RUSHING!'); toast('🏃 Fast Speedy Samplers incoming — make sure both doors are covered!', 3200); } }, 900);
     if (this.n === 10 && S.flags.neighbors && this.wave === this.waves.length && !this.event) { this.event = 'helper'; const c = Object.values(S.customers).sort((a, b) => b.hearts - a.hearts)[0]; if (c) { toast('❤️ ' + c.name + ' and the neighbors came to help!'); this.helpers.push({ name: c.name, look: c.look, c: this.map.mid - 1, r: this.map.turn + 1, cd: 0, life: 90 }); } }
     if (!this.event && Math.random() < .3 && this.n >= 2) this.randomEvent();
     this.updBar(); updHud();
@@ -1579,7 +1588,8 @@ const Night = {
   },
   buildSheet(c, r) {
     this.sel = [c, r];
-    let h = '<div class="row" style="justify-content:space-between"><h3>Place a tower</h3><button class="iconbtn" data-act="closeSheet">✕</button></div><div class="small mute">Gold: <b class="gold">$' + fmt(S.gold) + '</b>' + (this.discount ? ' · <b style="color:#5fcf8a">' + Math.round(this.discount * 100) + '% Shopkeeper\'s Deal!</b>' : '') + ' · at dawn you get half back</div><div class="list" style="margin-top:8px">';
+    const ll = S.lastLayout, canRe = ll && ll.t.length && ll.ls === this.landscape && !this.towers.length && this.wave === 0;
+    let h = (canRe ? '<button class="btn" data-act="rebuildTowers">🔁 Rebuild last night’s towers<small>' + ll.t.length + ' towers · places what you can afford</small></button>' : '') + '<div class="row" style="justify-content:space-between"><h3>Place a tower</h3><button class="iconbtn" data-act="closeSheet">✕</button></div><div class="small mute">Gold: <b class="gold">$' + fmt(S.gold) + '</b>' + (this.discount ? ' · <b style="color:#5fcf8a">' + Math.round(this.discount * 100) + '% Shopkeeper\'s Deal!</b>' : '') + ' · at dawn you get half back</div><div class="list" style="margin-top:8px">';
     for (const k of TOWER_ORDER) {
       const T = TOWERS[k]; if (T.paid && !S.purchases.includes(k)) continue;
       const [ok, why] = this.canPlace(k), st = T.scent ? (S.stock[T.scent] || 0) : null;
@@ -1857,6 +1867,7 @@ const Night = {
   },
   finish() {
     if (Engine.mode !== this) return;
+    S.lastLayout = { ls: this.landscape, t: this.towers.map(t => ({ k: t.k, c: t.c, r: t.r })) };
     const packed = Math.round(this.towers.reduce((a, t) => a + (t.invested || 0), 0) * .5); S.gold += packed; S.snap = null;
     S.lastNight = { packed, n: this.n, won: this.result.won, score: this.result.score, kills: this.kills, gold: S.gold - this.goldStart, stolen: this.stolen, goldStolen: this.goldStolen, combo: this.bestCombo };
     if (this.usedPaid && this.n === 10) S.flags.storyPaid = true;
@@ -1871,8 +1882,8 @@ const Night = {
   buildUI() {
     updHud = () => {
       const pct = clamp(this.safe / this.safeMax, 0, 1);
-      setHud('<span class="pill">🌙 Night ' + this.n + '</span><span class="pill gold">$' + fmt(S.gold) + '</span><span class="pill" style="color:' + (pct > .5 ? '#5fcf8a' : pct > .25 ? '#f3d98b' : '#e0575b') + '">🔐 ' + Math.max(0, Math.ceil(this.safe)) + '/' + this.safeMax + '</span>' +
-        '<span class="pill">Wave ' + this.wave + '/' + this.waves.length + '</span>', '<button class="iconbtn" data-act="nightSpeed" aria-label="Speed">' + (this.speed > 1 ? '⏩' : '▶️') + '</button>' +
+      setHud('<span class="pill">🌙 ' + this.n + '</span><span class="pill gold">$' + fmt(S.gold) + '</span><span class="pill" style="color:' + (pct > .5 ? '#5fcf8a' : pct > .25 ? '#f3d98b' : '#e0575b') + '">🔐 ' + Math.max(0, Math.ceil(this.safe)) + '/' + this.safeMax + '</span>' +
+        '<span class="pill">🌊 ' + this.wave + '/' + this.waves.length + '</span>', '<button class="iconbtn" data-act="nightSpeed" aria-label="Speed">' + (this.speed > 1 ? '⏩' : '▶️') + '</button>' +
         '<button class="iconbtn" data-act="toggleMute" aria-label="Mute">' + (S.settings.music || S.settings.sfx ? '🔊' : '🔇') + '</button><button class="iconbtn" data-act="pauseMenu" aria-label="Menu">☰</button>');
     };
     updHud(); this.updBar();
@@ -1982,6 +1993,15 @@ const Night = {
 ACT.startWave = () => Night.startWave();
 ACT.goldenDrop = () => Night.goldenDrop();
 ACT.placeTower = k => Night.place(k);
+ACT.rebuildTowers = () => {
+  const N = Night, ll = S.lastLayout; if (!ll) return;
+  let n = 0, miss = 0;
+  for (const t of ll.t) {
+    if (N.map.tiles[t.r] && N.map.tiles[t.r][t.c] === 0 && !N.towers.some(x => x.c === t.c && x.r === t.r) && N.canPlace(t.k)[0]) { N.sel = [t.c, t.r]; N.place(t.k); n++; }
+    else miss++;
+  }
+  closeSheet(); toast('🔁 Rebuilt ' + n + ' tower' + (n === 1 ? '' : 's') + (miss ? ' · ' + miss + ' skipped (gold or stock)' : ''), 2600);
+};
 ACT.placeTrap = k => Night.placeTrap(k);
 ACT.upTower = () => Night.upgrade();
 ACT.sellTower = () => Night.sell();
@@ -2198,7 +2218,7 @@ const Runner = {
     AU.setSong('run');
     this.char = RUNNERS[S.runner.char] ? S.runner.char : 'mohamad';
     this.lane = 1; this.lx = 1; this.jump = 0; this.jv = 0; this.slide = 0; this.dist = 0; this.speed = 14; this.coins = 0; this.bottles = 0;
-    this.objs = []; this.spawnZ = 0; this.dead = false; this.t = 0; this.deliveries = 0; this.started = false; this.inv = 0; this.ended = false;
+    this.rookie = (S.stats.runs || 0) < 2; this.hinted = false; this.objs = []; this.spawnZ = 34; this.dead = false; this.t = 0; this.deliveries = 0; this.started = false; this.inv = 0; this.ended = false;
     this.buildings = []; for (let i = 0; i < 16; i++) this.buildings.push(this.mkBuilding(i * 10));
     updHud = () => setHud('<span class="pill">🚚 Delivery Run</span><span class="pill gold">' + fmt(this.score()) + ' pts</span><span class="pill">🪙 ' + this.coins + '</span><span class="pill">🧴 ' + this.bottles + '</span>', '<button class="iconbtn" data-act="toggleMute">' + (S.settings.music || S.settings.sfx ? '🔊' : '🔇') + '</button><button class="iconbtn" data-act="pauseMenu">☰</button>');
     updHud();
@@ -2225,6 +2245,7 @@ const Runner = {
     const free = pick(lanes);
     const kinds = ['box', 'sign', 'person', 'puddle'];
     const n = this.dist > 300 && r < .45 ? 2 : 1;
+    if (this.dist < 160) kinds.splice(0, kinds.length, 'box', 'puddle');
     const used = [];
     for (let i = 0; i < n; i++) { let l; do { l = pick(lanes); } while (l === free || used.includes(l)); used.push(l); this.objs.push({ z, lane: l, k: pick(kinds), t: rnd(0, 6), mx: 0 }); }
     // coins in the free lane
@@ -2235,7 +2256,7 @@ const Runner = {
     this.t += dt;
     if (this.countdown > 0) { this.countdown -= dt; return; }
     if (this.dead) { this.deadT -= dt; if (this.deadT <= 0 && !this.ended) this.finish(false); return; }
-    this.speed = Math.min(34, 14 + this.dist / 90);
+    this.speed = Math.min(34, (this.rookie ? 10 : 14) + this.dist / (this.rookie ? 70 : 90));
     const dz = this.speed * dt; this.dist += dz;
     this.lx += (this.lane - this.lx) * Math.min(1, dt * 14);
     if (this.jump > 0) { this.jump += this.jv * dt; this.jv -= 26 * dt; if (this.jump <= 0) { this.jump = 0; this.jv = 0; } }
@@ -2243,7 +2264,8 @@ const Runner = {
     if (this.inv > 0) this.inv -= dt;
     // spawn
     this.spawnZ -= dz;
-    if (this.spawnZ <= 0) { this.spawnRow(60); this.spawnZ = Math.max(9, 18 - this.dist / 120); }
+    if (this.spawnZ <= 0) { this.spawnRow(60); this.spawnZ = this.dist < 160 ? 24 : Math.max(9, 18 - this.dist / 120); }
+    if (!this.hinted && this.objs.some(o => o.k !== 'coin' && o.k !== 'bottle' && o.lane === this.lane && o.z < 22 && o.z > 0) && this.dist < 160) { this.hinted = true; toast(this.lane === 1 ? '👀 Something ahead! Swipe ◀ or ▶ to switch lanes' : '👀 Obstacle ahead! Switch lanes or jump ▲', 2600); }
     for (const b of this.buildings) { b.z -= dz; if (b.z < -6) Object.assign(b, this.mkBuilding(b.z + 160)); }
     const newDel = Math.floor(this.dist / 400); if (newDel > this.deliveries) { this.deliveries = newDel; sfx('win'); banner('DELIVERY #' + newDel + '! +100'); }
     for (const o of this.objs) {
