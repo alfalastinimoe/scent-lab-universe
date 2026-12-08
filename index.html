@@ -205,6 +205,8 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
 const ri = (a, b) => Math.floor(rnd(a, b + 1));
 const pick = a => a[Math.floor(Math.random() * a.length)];
+// pick a key from { key: weight }
+const weighted = o => { let t = 0; for (const k in o) t += o[k]; let r = Math.random() * t; for (const k in o) { r -= o[k]; if (r <= 0) return k; } return Object.keys(o)[0]; };
 const fmt = n => Math.floor(n).toLocaleString('en-US');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
@@ -635,7 +637,7 @@ const STORE_PRODUCT = {"s1":"al-haramain-amber-oud-gold-edition-perfume-oil","s2
 const storeUrl = (id, where) => SHOP.store + (id && STORE_PRODUCT[id] ? '/products/' + STORE_PRODUCT[id] : '') + '?utm_source=scentlab_game&utm_medium=game&utm_campaign=' + (where || 'codex');
 // Online hooks — the publisher fills these in at launch. While null, the game runs fully offline.
 const LEADERBOARD_URL = 'https://scentlab-leaderboard.scentlab-server.workers.dev';   // e.g. 'https://api.example.com/scores'
-const PURCHASE_URL = null;      // e.g. 'https://api.example.com/purchase' (Stripe on the server)
+const PURCHASE_URL = 'https://scentlab-leaderboard.scentlab-server.workers.dev/purchase/create'; // Stripe Checkout, made + verified on the server
 
 const VIBES = ['Fresh', 'Sweet', 'Woody', 'Musky', 'Floral'];
 const VIBE_ICON = { Fresh: '💧', Sweet: '🍬', Woody: '🪵', Musky: '🌙', Floral: '🌸' };
@@ -648,7 +650,7 @@ const ECON = {
   startGold: 300,
   price: { 1: 14, 2: 20, 3: 30 },        // sell price per bottle by tier; wholesale = half
   wholesale: .5,
-  incensePrice: 6, incenseCost: 3,
+  incensePrice: 25, incenseCost: 8,       // real shop price; Wayne sells 10 for $80
   baseStockCap: 12, capPerShelf: 4,
   dayLength: 120,                        // seconds the shop is open
   baseCustomers: 6, perStar: 2, perSeat: 2,
@@ -757,8 +759,10 @@ const TOWERS = {
 };
 const TOWER_ORDER = ['starter', 'sauvage', 'bleu', 'aventus', 'khamrah', 'erba', 'baccarat', 'oud', 'bem', 'goldenoud', 'royalmusk'];
 const TRAPS = {
-  smoke: { name: 'Incense Smoke', cost: 40, incense: 2, color: '#b9a6ff', desc: 'Slows and hurts every thief who walks through. Uses 2 incense.', dps: 10, slow: .45, life: 14 },
-  slick: { name: 'Oil Slick', cost: 30, incense: 0, color: '#d8b45a', desc: 'Thieves slip and slow way down.', dps: 0, slow: .65, life: 12 }
+  // uses = how many thieves it can catch. life = seconds it lasts, counted ONLY while a wave is running.
+  // Each level: +50% uses, +10s, stronger. Refill tops it back up for half the price.
+  smoke: { name: 'Incense Smoke', cost: 40, incense: 2, color: '#b9a6ff', desc: 'A cloud that slows thieves and burns them while they walk through.', dps: 10, slow: .45, uses: 8, life: 30 },
+  slick: { name: 'Oil Slick', cost: 30, incense: 0, color: '#d8b45a', desc: 'A slippery puddle — thieves slide and slow way down. No damage.', dps: 0, slow: .65, uses: 10, life: 35 }
 };
 
 /* ---------- THIEVES ---------- */
@@ -806,15 +810,50 @@ const DRAFT = [
 ];
 
 /* ---------- CUSTOMERS ---------- */
+/* ---------- THE COUNTER MENU (real Scent Lab prices) ----------
+   use = bottles of oil it takes from your stock, shared across the oils you mix. */
+const PRODUCTS = {
+  roller5: { name: 'Oil Roller', size: '5 mL', ic: '🖊️', price: 15, maxOils: 1, use: 1, kind: 'oil' },
+  roller10: { name: 'Oil Roller', size: '10 mL', ic: '🖊️', price: 22, maxOils: 2, use: 1, kind: 'oil' },
+  p50: { name: 'Perfume Spray', size: '50 mL', ic: '🧴', price: 85, maxOils: 3, use: 2, kind: 'perfume' },
+  p100: { name: 'Perfume Spray', size: '100 mL', ic: '🍾', price: 135, maxOils: 3, use: 3, kind: 'perfume' },
+  incense: { name: 'Incense', size: 'pack', ic: '🪔', price: 25, maxOils: 0, use: 0, kind: 'incense' }
+};
+const PRODUCT_ORDER = ['roller5', 'roller10', 'p50', 'p100', 'incense'];
+// what customers say — they never name the product, you read the hint
+const NEED_LINES = {
+  roller5: ['Just something small to try.', 'Something tiny I can keep in my pocket.', 'I\'ve never tried oils — nothing big, please.', 'Something little, I\'m on a budget today.'],
+  roller10: ['I want an oil that lasts all day — I reapply at work.', 'Something I can throw in my bag and roll on.', 'I like pure oils, a good amount but not crazy.', 'My last roller ran out, I need a new one.'],
+  p50: ['I want a nice everyday spray.', 'Something to spray before I go out tonight.', 'A proper bottle, but not too big.', 'I want a real perfume, the normal size.'],
+  p100: ['I want the BIG bottle — I go through it fast.', 'Best value — biggest size you\'ve got.', 'This will be my signature scent, I want a lot.', 'Go big. I spray it every single day.'],
+  incense: ['Something to make my house smell nice.', 'I need something for the living room when guests come.', 'Something I can burn while I relax.', 'My place smells like cooking — help!'],
+  sample: ['Can I try a free sample?', 'Do you have little testers? I just want to smell!']
+};
+// what they say if you ask "What's it for?"
+const NEED_ASK = { roller5: 'I\'d like a small 5 mL oil roller.', roller10: 'A 10 mL oil roller would be perfect.', p50: 'A 50 mL perfume spray is what I\'m after.', p100: 'The 100 mL perfume — the big one.', incense: 'Incense for my home.', sample: 'Just a free sample, please!' };
+const VIBE_WORDS = { Fresh: 'fresh and clean', Sweet: 'sweet', Woody: 'warm and woody', Musky: 'musky', Floral: 'floral' };
+/* needs = how likely each personality wants each product. tip = tip multiplier. */
 const PERSONALITIES = {
-  regular: { name: 'Regular', ic: '🙂', desc: 'Normal buy, normal tip.', pat: 1, pay: 1 },
-  rusher: { name: 'Rusher', ic: '⏱️', desc: 'Serve fast and they pay DOUBLE. Too slow and they leave.', pat: .5, pay: 1 },
-  explorer: { name: 'Explorer', ic: '🧭', desc: 'Buys whatever you suggest — great for scents you have too much of.', pat: 1.2, pay: 1 },
-  bargain: { name: 'Bargain Hunter', ic: '🏷️', desc: 'Haggles. A small discount and they buy; refuse and they may walk.', pat: 1, pay: .9 },
-  romantic: { name: 'Romantic', ic: '💝', desc: 'Buying a gift for someone they love. Gift-wrap a perfect blend for big tips.', pat: 1.1, pay: 1.2 },
-  skeptic: { name: 'Skeptic', ic: '🤨', desc: 'Only a perfect blend makes them happy — then they bring friends.', pat: .9, pay: 1.1 },
-  collector: { name: 'Collector', ic: '💎', desc: 'Pays 1.6x for rare scents. Only wants rare blends.', pat: 1.1, pay: 1.6 },
-  kid: { name: 'Kid', ic: '🧒', desc: 'Small buys, loves free samples, big smiles.', pat: 1.3, pay: .5 }
+  regular: { name: 'Regular', ic: '🙂', desc: 'Normal buy, normal tip.', pat: 1, tip: 1, needs: { p50: 45, roller10: 20, roller5: 10, p100: 15, incense: 10 } },
+  rusher: { name: 'Rusher', ic: '⏱️', desc: 'In a hurry. Serve them fast for a HUGE tip — too slow and they leave.', pat: .55, tip: 1, needs: { roller10: 40, p50: 40, incense: 20 } },
+  explorer: { name: 'Explorer', ic: '🧭', desc: 'Says "surprise me" — any scent family works. Great for oils you have too much of.', pat: 1.2, tip: 1, needs: { p50: 40, roller10: 35, p100: 25 } },
+  bargain: { name: 'Bargain Hunter', ic: '🏷️', desc: 'Tight budget and haggles. Give a small discount and they buy; refuse and they may walk.', pat: 1, tip: .7, needs: { roller5: 30, roller10: 40, p50: 30 } },
+  romantic: { name: 'Romantic', ic: '💝', desc: 'Buying a gift for someone they love. Gift-wrap a perfect perfume for big tips.', pat: 1.1, tip: 1.2, needs: { p50: 55, p100: 45 } },
+  skeptic: { name: 'Skeptic', ic: '🤨', desc: 'Only perfect oils make them happy — then they bring friends.', pat: .9, tip: 1.1, needs: { p50: 60, roller10: 25, p100: 15 } },
+  collector: { name: 'Collector', ic: '💎', desc: 'Only wants rare 💎 oils. All rare = a big tip.', pat: 1.1, tip: 1.4, needs: { p50: 40, p100: 60 } },
+  kid: { name: 'Kid', ic: '🧒', desc: 'Pocket money. Loves free samples and tiny rollers — big smiles.', pat: 1.3, tip: .5, needs: { sample: 50, roller5: 50 } },
+  bigspender: { name: 'Big Spender', ic: '💸', desc: 'Money is no problem. Sell them the 100 mL and they tip like crazy.', pat: 1, tip: 1.6, needs: { p100: 80, p50: 20 } },
+  purist: { name: 'Oil Purist', ic: '🫗', desc: 'No alcohol, ever — only pure oil rollers. Selling them a spray upsets them.', pat: 1, tip: 1.1, needs: { roller5: 35, roller10: 65 } },
+  homebody: { name: 'Home Lover', ic: '🏠', desc: 'Shopping for their home — incense is usually what they want.', pat: 1.2, tip: 1, needs: { incense: 75, roller10: 25 } },
+  firsttimer: { name: 'First-Timer', ic: '🎓', desc: 'New to perfume and unsure. Asking them what it\'s for costs no patience and earns a heart.', pat: 1.3, tip: 1, needs: { roller5: 35, p50: 45, roller10: 20 } }
+};
+// short lines that add personality to what they say
+const PERS_OPENERS = {
+  regular: ['Hey! ', 'Hi again! ', ''], rusher: ['Quick, I\'m double-parked! ', 'I\'ve got 2 minutes — ', 'Fast please! '], explorer: ['Surprise me! ', 'I\'m open to anything. ', ''],
+  bargain: ['What\'s your cheapest… ', 'I don\'t want to spend much. ', 'Got any deals? '], romantic: ['It\'s for my partner — ', 'Our anniversary is tomorrow! ', 'A gift for someone special. '],
+  skeptic: ['Convince me. ', 'Last shop got it wrong. ', 'Hmm. '], collector: ['Only the rare stuff. ', 'Show me your best oils. ', ''],
+  kid: ['Hiii! ', 'My mom gave me money! ', ''], bigspender: ['Price doesn\'t matter. ', 'Give me the good stuff. ', 'Money\'s no issue. '],
+  purist: ['No alcohol, please. ', 'Pure oils only. ', ''], homebody: ['For my apartment — ', 'Not for me, for my home. ', ''], firsttimer: ['I\'m new to this… ', 'I don\'t really know perfume. ', 'Um, first time here. ']
 };
 const PERS_LIST = Object.keys(PERSONALITIES);
 const FIRST = ['Aaliyah', 'Marcus', 'Sofia', 'Jamal', 'Priya', 'Diego', 'Fatima', 'Tyler', 'Leila', 'Andre', 'Mei', 'Omar', 'Hannah', 'Luis', 'Zara', 'Kevin', 'Nadia', 'Jordan', 'Amira', 'Carlos', 'Grace', 'Hassan', 'Brianna', 'Tariq', 'Elena', 'Malik', 'Chloe', 'Yusuf', 'Jasmine', 'Ethan', 'Rania', 'Mateo', 'Destiny', 'Khalid', 'Olivia', 'Samir', 'Keisha', 'Noah', 'Layla', 'Victor', 'Imani', 'Ryan', 'Salma', 'Isaiah', 'Mariam', 'Gabriel', 'Tiana', 'Ali', 'Natalie', 'Bilal'];
@@ -1049,13 +1088,12 @@ const Day = {
     let want;
     const ev = this.event, wv = this.weather.vibe;
     const vibe = Math.random() < .35 ? rec.vibe : (ev && Math.random() < .3) ? ev.vibe : (wv && Math.random() < .3) ? wv : pick(VIBES);
-    if (pers === 'collector') want = { type: 'rare', vibe: null };
-    else if (pers === 'kid') want = { type: Math.random() < .6 ? 'sample' : 'bottle', vibe };
-    else if (pers === 'explorer') want = { type: 'suggest', vibe: null };
-    else { const r = Math.random(); want = { type: r < .62 ? 'blend' : r < .88 ? 'bottle' : 'incense', vibe }; }
-    if (S.day === 1 && this.spawned < 2) want = { type: 'blend', vibe };
-    const base = want.type === 'blend' || want.type === 'rare' ? ri(30, 60) : want.type === 'incense' ? ri(8, 14) : want.type === 'sample' ? 6 : ri(18, 40);
-    want.budget = Math.round(base * P.pay);
+    // the customer has a hidden NEED (a product). They only hint at it with what they say + their budget.
+    let need = weighted(P.needs);
+    if (S.day === 1 && this.spawned < 2) need = this.spawned === 0 ? 'p50' : 'roller10';
+    want = { need, vibe: pers === 'explorer' || pers === 'collector' || need === 'incense' || need === 'sample' ? null : vibe, asked: false };
+    want.budget = this.budgetFor(need, pers);
+    want.line = (pick(PERS_OPENERS[pers]) + pick(NEED_LINES[need]) + (want.vibe ? ' Something ' + VIBE_WORDS[want.vibe] + '.' : '')).trim();
     const greet = S.emp.greeter ? 1.3 + .08 * (S.emp.greeter.lv - 1) : 1;
     const pat = ECON.patience * P.pat * greet * (S.day <= 2 ? 1.4 : 1);
     const c = { rec, pers, want, look: rec.look, x: L.doorX + rnd(-20, 20), y: L.H + L.s, spot, state: 'enter', pat, maxPat: pat, mood: 'happy', t: rnd(0, 6), giftedToday: S.gifted[rec.name] === S.day, arrive: 0 };
@@ -1076,7 +1114,7 @@ const Day = {
     // employee: blender serves a waiting customer by herself
     if (S.emp.blender && !this.over) {
       this.blenderT += dt; const every = 18 / (1 + .15 * (S.emp.blender.lv - 1)) / (S.emp.blender.happy < 40 ? .7 : 1);
-      if (this.blenderT > every) { this.blenderT = 0; const c = this.customers.find(c => c.state === 'wait' && c.want.type === 'blend' && c !== this.serving); if (c) this.autoServe(c); }
+      if (this.blenderT > every) { this.blenderT = 0; const c = this.customers.find(c => c.state === 'wait' && c.want.need !== 'sample' && c.want.need !== 'incense' && c !== this.serving); if (c) this.autoServe(c); }
     }
     for (const c of this.customers) {
       c.t += dt;
@@ -1113,19 +1151,28 @@ const Day = {
   },
   /* ---------------- SERVE SHEET ---------------- */
   openServe(c) {
-    this.serving = c; this.pickSel = []; this.showAll = false; this.wrap = false; this.mode = 'main';
+    this.serving = c; this.pickSel = []; this.showAll = false; this.wrap = false; this.mode = 'main'; this.prod = null;
     if (S.day === 1) S.tutorial.day = true;
     this.renderServe();
   },
   onSheetClose() { this.serving = null; },
-  wantText(w) {
-    if (w.type === 'blend') return 'Wants a custom <b class="v-' + w.vibe + '">' + VIBE_ICON[w.vibe] + ' ' + w.vibe + '</b> blend';
-    if (w.type === 'bottle') return 'Wants a bottle of something <b class="v-' + w.vibe + '">' + VIBE_ICON[w.vibe] + ' ' + w.vibe + '</b>';
-    if (w.type === 'rare') return 'Wants a <b class="gold">💎 rare blend</b> (use at least 2 rare oils)';
-    if (w.type === 'suggest') return 'Says: <i>"Surprise me — what do you recommend?"</i>';
-    if (w.type === 'incense') return 'Wants a pack of <b>🪔 incense</b>';
-    if (w.type === 'sample') return 'Asks: <i>"Can I try a free sample?"</i>';
-    return '';
+  // budget fits the thing they came for, with a little room — so the budget itself is a hint
+  budgetFor(need, pers) {
+    if (need === 'sample') return ri(3, 8);
+    const p = PRODUCTS[need].price;
+    let b = p * rnd(1, 1.3);
+    if (pers === 'bargain') b = p * rnd(.88, 1.02);          // right at (or just under) the price — they'll haggle
+    if (pers === 'bigspender') b = p * rnd(1.3, 1.8);
+    if (pers === 'kid') b = Math.min(b, p + 4);
+    return Math.max(3, Math.round(b / (b > 40 ? 5 : 1)) * (b > 40 ? 5 : 1));
+  },
+  wantText(c) {
+    const w = c.want;
+    let h = '<div style="font-size:15px;line-height:1.35">“' + esc(w.line) + '”</div>';
+    if (w.asked) h += '<div class="small" style="margin-top:4px;color:#9fe2b5">🗣️ “' + esc(NEED_ASK[w.need]) + '”</div>';
+    h += '<div class="chips" style="margin-top:6px">' + (w.vibe ? '<span class="tag v-' + w.vibe + '">' + VIBE_ICON[w.vibe] + ' wants ' + w.vibe + '</span>' : c.pers === 'collector' ? '<span class="tag gold">💎 rare oils only</span>' : c.pers === 'explorer' ? '<span class="tag">❓ any scent family</span>' : '') +
+      '<span class="tag gold">budget $' + w.budget + '</span></div>';
+    return h;
   },
   renderServe() {
     const c = this.serving; if (!c) return;
@@ -1134,106 +1181,133 @@ const Day = {
     let h = '<div class="who">' + faceSVG(c.look, c.mood) + '<div style="flex:1;min-width:0"><h3>' + esc(r.name) + '</h3><div class="small mute">' + esc(r.story) + '</div>' +
       '<div class="chips" style="margin-top:5px"><span class="tag">' + P.ic + ' ' + P.name + '</span><span class="tag" style="color:#ff8a8a">❤️ ' + REL[lv][0] + ' · ' + r.hearts + (nextH ? '/' + nextH : '') + '</span></div></div>' +
       '<button class="iconbtn" data-act="closeSheet" aria-label="Close">✕</button></div>';
-    h += '<div class="card" style="margin-top:8px">' + this.wantText(c.want) + ' · budget <b class="gold">$' + c.want.budget + '</b><div class="small mute" style="margin-top:4px">' + P.desc + '</div></div>';
-    if (this.mode === 'main') {
-      const w = c.want;
-      if (w.type === 'blend' || w.type === 'rare') h += '<button class="btn" data-act="srvMode" data-arg="blend">⚗️ Blend their perfume<small>pick 3 oils</small></button>';
-      if (w.type === 'bottle' || w.type === 'suggest') h += '<button class="btn" data-act="srvMode" data-arg="bottle">🧴 ' + (w.type === 'suggest' ? 'Recommend a bottle' : 'Sell a bottle') + '<small>' + (w.type === 'suggest' ? 'they buy whatever you suggest — great for overstock' : 'pick a ' + w.vibe + ' scent') + '</small></button>';
-      if (w.type === 'incense') h += '<button class="btn" data-act="srvIncense">🪔 Sell incense — $' + ECON.incensePrice + '<small>you have ' + S.incense + '</small></button>';
-      if (w.type === 'sample') h += '<button class="btn" data-act="srvMode" data-arg="gift">🧪 Give a free sample<small>kids love samples — big smiles</small></button>';
-      if (!c.giftedToday && w.type !== 'sample') h += '<button class="btn alt" data-act="srvMode" data-arg="gift">🎁 Give a free gift<small>once a day per customer — builds hearts</small></button>';
-      else if (c.giftedToday) h += '<div class="small mute center" style="margin-top:8px">Already got a gift from you today.</div>';
-      h += '<div class="small mute" style="margin-top:10px">Favorite scents: ' + r.fav.map(id => esc(SC[id] ? SC[id].short : id)).join(', ') + '</div>';
-    } else if (this.mode === 'blend') h += this.blendPicker(c);
-    else if (this.mode === 'bottle') h += this.bottlePicker(c);
+    h += '<div class="card" style="margin-top:8px">' + this.wantText(c) + '<div class="small mute" style="margin-top:6px">' + P.ic + ' ' + P.desc + '</div></div>';
+    if (this.mode === 'main') h += this.productMenu(c, r);
+    else if (this.mode === 'oils') h += this.oilPicker(c);
     else if (this.mode === 'gift') h += this.giftPicker(c, r);
     sheet(h);
+  },
+  // step 1: what do you sell them?
+  productMenu(c, r) {
+    const w = c.want;
+    let h = '<div class="row" style="justify-content:space-between;margin-top:6px"><b>What will you sell them?</b>' +
+      (!w.asked ? '<button class="chip" data-act="srvAsk">🗣️ Ask what it\'s for' + (c.pers === 'firsttimer' ? '' : ' (−patience)') + '</button>' : '') + '</div>';
+    if (S.day <= 2) h += '<div class="small mute">Read what they say and their budget. The exact thing they came for = a bigger tip and an extra heart. Too expensive and they\'ll say no.</div>';
+    h += '<div class="list" style="margin-top:6px">';
+    for (const k of PRODUCT_ORDER) {
+      const Pr = PRODUCTS[k], over = Pr.price > w.budget;
+      const sub = k === 'incense' ? 'you have ' + S.incense + ' packs' : (Pr.maxOils === 1 ? 'pure oil · 1 oil' : 'mix 1–' + Pr.maxOils + ' oils') + ' · uses ' + Pr.use + ' bottle' + (Pr.use > 1 ? 's' : '') + ' of stock';
+      const off = k === 'incense' && S.incense <= 0;
+      h += '<button class="item' + (off ? ' off' : '') + '" data-act="srvProd" data-arg="' + k + '"' + (off ? ' disabled' : '') + '><span style="font-size:24px">' + Pr.ic + '</span><span class="t"><b>' + Pr.name + ' · ' + Pr.size + '</b><small>' + sub + (over ? ' · <span style="color:#e0575b">over their budget</span>' : '') + '</small></span><span class="price">$' + Pr.price + '</span></button>';
+    }
+    h += '</div>';
+    if (w.need === 'sample' || !c.giftedToday) h += '<button class="btn alt" data-act="srvMode" data-arg="gift">' + (w.need === 'sample' ? '🧪 Give a free sample<small>kids love samples — big smiles</small>' : '🎁 Give a free gift<small>once a day per customer — builds hearts</small>') + '</button>';
+    else h += '<div class="small mute center" style="margin-top:8px">Already got a gift from you today.</div>';
+    h += '<div class="small mute" style="margin-top:10px">Favorite scents: ' + r.fav.map(id => esc(SC[id] ? SC[id].short : id)).join(', ') + '</div>';
+    return h;
+  },
+  ask() {
+    const c = this.serving; if (!c || c.want.asked) return;
+    c.want.asked = true;
+    if (c.pers === 'firsttimer') { const r = S.customers[c.rec.name] || c.rec; r.hearts += 1; floater(c.x, c.y - this.layout().s * 2.4, '+1 ❤️ thanks for asking!', '#ff8a8a', 14); }
+    else c.pat = Math.max(1.5, c.pat - c.maxPat * .15);
+    this.renderServe();
+  },
+  chooseProduct(k) {
+    const c = this.serving; if (!c) return;
+    const Pr = PRODUCTS[k], L = this.layout();
+    if (Pr.price > c.want.budget) {
+      // bargain hunters haggle if it's close; everyone else says no and gets a bit impatient
+      if (c.pers === 'bargain' && Pr.price <= c.want.budget * 1.2) { this.prod = k; }
+      else {
+        c.pat = Math.max(1.5, c.pat - c.maxPat * .25); c.mood = 'meh';
+        floater(c.x, c.y - L.s * 2.4, 'Too pricey for me…', '#e0575b', 14); sfx('bad');
+        toast(esc(c.rec.name) + ': "$' + Pr.price + '? That\'s over my $' + c.want.budget + ' budget."', 2200);
+        return;
+      }
+    }
+    if (c.pers === 'purist' && Pr.kind === 'perfume') { floater(c.x, c.y - L.s * 2.4, 'No alcohol sprays!', '#e0575b', 14); toast(esc(c.rec.name) + ': "I only wear pure oil — no sprays."', 2200); c.pat = Math.max(1.5, c.pat - c.maxPat * .2); return; }
+    if (k === 'incense') return this.sellIncense();
+    this.prod = k; this.mode = 'oils'; this.pickSel = []; this.showAll = false; this.renderServe();
   },
   scentRow(s, sel, act, extra = '') {
     const st = S.stock[s.id] || 0;
     return '<button class="item' + (sel ? ' sel' : '') + (st <= 0 ? ' off' : '') + '" data-act="' + act + '" data-arg="' + s.id + '"' + (st <= 0 ? ' disabled' : '') + '>' +
-      '<span class="dot" style="background:' + VIBE_COLOR[s.vibe] + '"></span><span class="t"><b>' + esc(s.short) + (isRare(s) ? ' 💎' : '') + (this.serving && this.serving.rec.fav.includes(s.id) ? ' ❤️' : '') + '</b><small>' + (s.insp ? 'inspired by ' + esc(s.insp) + ' · ' : '') + s.vibe + ' · ' + st + ' in stock</small></span>' + (act === 'srvPick' ? (extra ? '<span class="price">' + extra + '</span>' : '') : '<span class="price">$' + scentPrice(s) + extra + '</span>') + '</button>';
+      '<span class="dot" style="background:' + VIBE_COLOR[s.vibe] + '"></span><span class="t"><b>' + esc(s.short) + (isRare(s) ? ' 💎' : '') + (this.serving && this.serving.rec.fav.includes(s.id) ? ' ❤️' : '') + '</b><small>' + (s.insp ? 'inspired by ' + esc(s.insp) + ' · ' : '') + s.vibe + ' · ' + st + ' in stock</small></span>' + (extra ? '<span class="price">' + extra + '</span>' : '') + '</button>';
   },
   candidates(c, n) {
     const all = allScents().filter(s => inStock(s.id));
     let list;
-    if (c.want.type === 'rare') list = all.filter(isRare);
+    if (c.pers === 'collector') list = all.filter(isRare);
     else if (c.want.vibe) list = all.filter(s => s.vibe === c.want.vibe);
-    else list = all.slice().sort((a, b) => (S.stock[b.id] || 0) - (S.stock[a.id] || 0));
+    else list = all.slice();
     list.sort((a, b) => (c.rec.fav.includes(b.id) ? 1 : 0) - (c.rec.fav.includes(a.id) ? 1 : 0) || (S.stock[b.id] || 0) - (S.stock[a.id] || 0));
     return list.slice(0, n);
   },
-  blendPicker(c) {
-    let h = '<div class="row" style="justify-content:space-between;margin-top:6px"><b>Pick 3 oils (' + this.pickSel.length + '/3)</b><button class="chip' + (this.showAll ? ' on' : '') + '" data-act="srvAll">' + (this.showAll ? 'Show suggestions' : 'Show all scents') + '</button></div>';
-    if (S.day <= 2) h += '<div class="small mute">Tip: 3 oils that match the vibe = <b class="gold">PERFECT</b> (big tip, +2 hearts). 2 matching = good.</div>';
-    const list = this.showAll ? allScents().slice().sort((a, b) => VIBES.indexOf(a.vibe) - VIBES.indexOf(b.vibe)) : this.candidates(c, 6);
+  // how many bottles each chosen oil gives (the product's "use" shared across the oils)
+  shares(ids, k) { const out = {}; for (let i = 0; i < PRODUCTS[k].use; i++) { const id = ids[i % ids.length]; out[id] = (out[id] || 0) + 1; } return out; },
+  // step 2: pick 1..max oils
+  oilPicker(c) {
+    const Pr = PRODUCTS[this.prod], max = Pr.maxOils, n = this.pickSel.length;
+    let h = '<div class="row" style="justify-content:space-between;margin-top:6px"><b>' + Pr.ic + ' ' + Pr.name + ' ' + Pr.size + ' — pick ' + (max === 1 ? '1 oil' : '1 to ' + max + ' oils') + ' (' + n + '/' + max + ')</b><button class="chip' + (this.showAll ? ' on' : '') + '" data-act="srvAll">' + (this.showAll ? 'Show suggestions' : 'Show all scents') + '</button></div>';
+    if (S.day <= 2) h += '<div class="small mute">Every oil matching what they want = <b class="gold">PERFECT</b>. One oil is fine — mix more only if you like. Uses ' + Pr.use + ' bottle' + (Pr.use > 1 ? 's' : '') + ' of stock, shared between the oils.</div>';
+    const list = this.showAll ? allScents().slice().sort((a, b) => VIBES.indexOf(a.vibe) - VIBES.indexOf(b.vibe)) : this.candidates(c, 8);
     if (!list.length) h += '<div class="card">You are out of stock for this! Restock from Wayne in the morning, or tap "Show all scents".</div>';
     h += '<div class="list" style="margin-top:6px">' + list.map(s => this.scentRow(s, this.pickSel.includes(s.id), 'srvPick')).join('') + '</div>';
-    if (c.pers === 'romantic') h += '<button class="toggle" data-act="srvWrap"><span>✨ Gift-wrap it (Romantics tip big for a perfect wrapped blend)</span><span class="sw' + (this.wrap ? ' on' : '') + '"></span></button>';
-    h += '<div class="row stickyAct"><button class="btn alt" data-act="srvMode" data-arg="main" style="flex:1">Back</button><button class="btn" data-act="srvBlend" style="flex:2"' + (this.pickSel.length === 3 ? '' : ' disabled') + '>⚗️ Blend it! (' + this.pickSel.length + '/3)' + (this.pickSel.length === 3 ? '<small>they pay about $' + this.blendPrice(this.pickSel, this.serving) + ' + tip</small>' : '<small>pick ' + (3 - this.pickSel.length) + ' more</small>') + '</button></div>';
+    if (c.pers === 'romantic') h += '<button class="toggle" data-act="srvWrap"><span>✨ Gift-wrap it (Romantics tip big for a perfect wrapped gift)</span><span class="sw' + (this.wrap ? ' on' : '') + '"></span></button>';
+    let price = Pr.price; if (price > c.want.budget && c.pers === 'bargain') price = c.want.budget;
+    const short = n ? Object.entries(this.shares(this.pickSel, this.prod)).find(([id, q]) => (S.stock[id] || 0) < q) : null;
+    const ok = n >= 1 && !short;
+    h += '<div class="row stickyAct"><button class="btn alt" data-act="srvMode" data-arg="main" style="flex:1">Back</button><button class="btn" data-act="srvBlend" style="flex:2"' + (ok ? '' : ' disabled') + '>' + (Pr.maxOils > 1 && n > 1 ? '⚗️ Blend & sell' : '🛍️ Sell it') + ' — $' + price +
+      '<small>' + (!n ? 'pick at least 1 oil' : short ? 'not enough ' + esc(getScent(short[0]).short) + ' (needs ' + short[1] + ')' : 'plus a tip if they love it') + '</small></button></div>';
     return h;
-  },
-  bottlePicker(c) {
-    const list = this.showAll ? allScents().filter(s => inStock(s.id)) : this.candidates(c, 8);
-    let h = '<div class="row" style="justify-content:space-between;margin-top:6px"><b>Choose a bottle</b><button class="chip' + (this.showAll ? ' on' : '') + '" data-act="srvAll">' + (this.showAll ? 'Show suggestions' : 'Show all scents') + '</button></div>';
-    if (c.want.type === 'suggest') h += '<div class="small mute">Explorers buy whatever you suggest. Suggest something you have a lot of — if it\'s overstocked they\'ll buy 2!</div>';
-    h += '<div class="list" style="margin-top:6px">' + list.map(s => this.scentRow(s, false, 'srvSell', (S.stock[s.id] >= stockCap() - 2 && c.want.type === 'suggest') ? ' ×2' : '')).join('') + '</div>';
-    h += '<button class="btn alt" data-act="srvMode" data-arg="main">Back</button>';
-    return h;
-  },
-  giftPicker(c, r) {
-    let h = '<div style="margin-top:6px"><b>Choose a free gift</b><div class="small mute">A gift they like = +2 hearts. The gift they LOVE = +3 hearts and a star. (Check the Customer Book to learn what each person loves.)</div></div><div class="list" style="margin-top:6px">';
-    for (const k in GIFTS) {
-      const G = GIFTS[k], known = r.giftsKnown && r.giftsKnown.includes(k);
-      const can = k === 'incense' ? S.incense > 0 : true;
-      h += '<button class="item' + (can ? '' : ' off') + '" data-act="srvGift" data-arg="' + k + '"' + (can ? '' : ' disabled') + '><span style="font-size:24px">' + G.ic + '</span><span class="t"><b>' + G.name + '</b><small>' + (k === 'incense' ? 'costs 1 incense' : k === 'roller' ? 'costs 1 bottle of their favorite (or any) scent' : 'costs 1 bottle of any scent') + (known ? ' · ' + (r.loves === k ? '❤️ they LOVE this' : r.likes === k ? '🙂 they like this' : '😐 meh') : '') + '</small></span></button>';
-    }
-    return h + '</div><button class="btn alt" data-act="srvMode" data-arg="main">Back</button>';
   },
   /* ---------------- SERVE OUTCOMES ---------------- */
-  scoreBlend(ids, c) {
-    const ss = ids.map(getScent);
-    if (c.want.type === 'rare') { const rares = ss.filter(isRare).length; return rares >= 3 ? 'perfect' : rares >= 2 ? 'good' : 'bad'; }
+  scoreOils(ids, c) {
+    const ss = ids.map(getScent), n = ss.length;
+    if (c.pers === 'collector') { const rares = ss.filter(isRare).length; return rares === n ? 'perfect' : rares * 2 >= n ? 'good' : 'bad'; }
+    if (!c.want.vibe) return ss.every(s => s.vibe === ss[0].vibe) ? 'perfect' : 'good';   // explorer: anything works, a matched set is perfect
     let m = 0, near = 0; ss.forEach(s => { if (s.vibe === c.want.vibe) m++; else if (VIBE_NEAR[c.want.vibe].includes(s.vibe)) near++; });
-    return m === 3 ? 'perfect' : (m === 2 || (m === 1 && near === 2)) ? 'good' : 'bad';
+    return m === n ? 'perfect' : (m * 2 >= n || (m >= 1 && m + near === n)) ? 'good' : 'bad';
   },
   doBlend() {
-    const c = this.serving; if (!c || this.pickSel.length !== 3) return;
-    const ids = this.pickSel.slice();
-    ids.forEach(id => S.stock[id] = Math.max(0, (S.stock[id] || 0) - 1));
+    const c = this.serving, k = this.prod; if (!c || !k || !this.pickSel.length) return;
+    const ids = this.pickSel.slice(), sh = this.shares(ids, k);
+    if (Object.entries(sh).some(([id, q]) => (S.stock[id] || 0) < q)) return;
+    for (const id in sh) S.stock[id] -= sh[id];
+    S.stats.bottlesSold++;
     closeSheet(); this.serving = c; c.pat = Math.max(c.pat, 2);
     sfx('pour');
-    this.blendFx = { t: 0, colors: ids.map(id => VIBE_COLOR[getScent(id).vibe]), done: () => { this.serving = null; this.finishBlend(c, ids); } };
+    const wrap = this.wrap;
+    this.blendFx = { t: 0, colors: ids.map(id => VIBE_COLOR[getScent(id).vibe]), done: () => { this.serving = null; this.finishSale(c, k, ids, wrap); } };
   },
-  blendPrice(ids, c) {
-    let price = Math.min(c.want.budget, Math.round(ids.map(getScent).reduce((a, s) => a + scentPrice(s), 0) * .55 + 8));
-    if (c.pers === 'collector') price = Math.round(price * 1.6);
-    return price;
-  },
-  finishBlend(c, ids) {
-    let q = this.scoreBlend(ids, c);
-    const ss = ids.map(getScent);
-    const price = this.blendPrice(ids, c);
-    this.complete(c, q, price, { fav: ids.some(id => c.rec.fav.includes(id)), ids, wrap: this.wrap });
+  salePrice(c, k) { const p = PRODUCTS[k].price; return p > c.want.budget && c.pers === 'bargain' ? c.want.budget : p; },
+  finishSale(c, k, ids, wrap) {
+    let q = this.scoreOils(ids, c);
+    if (c.pers === 'purist' && PRODUCTS[k].kind === 'perfume') q = 'bad';
+    this.complete(c, q, this.salePrice(c, k), { fav: ids.some(id => c.rec.fav.includes(id)), ids, wrap, prod: k });
   },
   autoServe(c) {
-    // the Blender employee always makes a "good" blend from in-stock oils of the right vibe
-    const opts = allScents().filter(s => s.vibe === c.want.vibe && inStock(s.id));
-    if (opts.length < 2) return;
-    const ids = [opts[0].id, opts[1 % opts.length].id];
-    ids.forEach(id => S.stock[id]--);
-    const L = this.layout(); floater(c.x, c.y - L.s * 2.2, '⚗️ Staff blend', '#b9a6ff', 13);
-    this.complete(c, 'good', Math.min(c.want.budget, 26), { auto: true });
+    // the Blender employee sells them what they came for with 2 matching oils — always "good"
+    const k = c.want.need; if (!PRODUCTS[k] || k === 'incense' || PRODUCTS[k].price > c.want.budget) return;
+    const opts = allScents().filter(s => (c.want.vibe ? s.vibe === c.want.vibe : true) && (S.stock[s.id] || 0) >= 2);
+    if (!opts.length) return;
+    const ids = opts.slice(0, Math.min(2, PRODUCTS[k].maxOils)).map(s => s.id), sh = this.shares(ids, k);
+    if (Object.entries(sh).some(([id, q]) => (S.stock[id] || 0) < q)) return;
+    for (const id in sh) S.stock[id] -= sh[id];
+    const L = this.layout(); floater(c.x, c.y - L.s * 2.2, '⚗️ Staff sale', '#b9a6ff', 13);
+    this.complete(c, 'good', PRODUCTS[k].price, { auto: true, prod: k });
   },
   complete(c, q, price, o = {}) {
     const L = this.layout(), r = S.customers[c.rec.name] || c.rec;
-    const P = c.pers;
-    if (P === 'bargain' && !o.haggled && !o.auto) {
+    const P = c.pers, PP = PERSONALITIES[P];
+    if (P === 'bargain' && !o.haggled && !o.auto && price > 0) {
       // the haggle
-      ask('🏷️ ' + esc(r.name) + ' wants a deal', '"Come on, can you do <b>$' + Math.round(price * .85) + '</b> instead of $' + price + '?"',
+      const deal = Math.round(price * .85);
+      ask('🏷️ ' + esc(r.name) + ' wants a deal', '"Come on, can you do <b>$' + deal + '</b> instead of $' + price + '?"',
         [{ t: '🤝 Give the discount', s: 'they buy, +1 heart', v: 'yes' }, { t: '✋ Refuse', s: '50% chance they walk out', v: 'no', alt: true }],
         a => {
-          if (a === 'yes') { r.hearts += 1; this.complete(c, q, Math.round(price * .85), Object.assign({}, o, { haggled: true })); }
+          if (a === 'yes') { r.hearts += 1; this.complete(c, q, deal, Object.assign({}, o, { haggled: true })); }
           else if (Math.random() < .5) { this.leave(c, false, 'No deal!'); addStars(-.02); }
           else this.complete(c, q, price, Object.assign({}, o, { haggled: true }));
         }, faceSVG(c.look, 'meh'));
@@ -1241,11 +1315,17 @@ const Day = {
     }
     let happy = q !== 'bad';
     if (P === 'skeptic' && q !== 'perfect') happy = false;
+    const spot = o.prod && o.prod === c.want.need;               // sold exactly what they came for
+    const tooSmall = o.prod && PRODUCTS[o.prod].price < c.want.budget * .45;
     let pay = happy ? price : Math.round(price * .5);
     const speed = clamp(1 - c.arrive / c.maxPat, 0, 1);
-    if (P === 'rusher') { if (c.arrive < c.maxPat * .5) { pay *= 2; floater(c.x, c.y - L.s * 2.4, 'RUSH ×2!', '#ff9f43', 16); progressDaily('rusher', 1); } }
     let tipP = ECON.tip[q] + ECON.tip.speedMax * speed;
+    if (spot) tipP += .25;
+    if (tooSmall) tipP *= .5;
+    if (P === 'rusher' && c.arrive < c.maxPat * .5) { tipP += .8; floater(c.x, c.y - L.s * 2.4, 'SPEEDY! BIG TIP', '#ff9f43', 16); progressDaily('rusher', 1); }
     if (P === 'romantic' && q === 'perfect' && o.wrap) tipP += .5;
+    if (P === 'bigspender' && o.prod === 'p100') tipP += .4;
+    tipP *= PP.tip;
     if (!happy) tipP = q === 'bad' ? ECON.tip.bad : 0;
     tipP *= 1 + .1 * essLv('tips');
     const tip = Math.round(pay * tipP);
@@ -1255,39 +1335,31 @@ const Day = {
     let hearts = 0;
     if (q === 'perfect') hearts += 2;
     if (o.fav) hearts += 1;
+    if (spot) hearts += 1;
     if (!happy) hearts = 0;
     r.hearts += hearts; r.served++; r.lastDay = S.day;
     const oldLv = relLevel(r.hearts - hearts);
     if (relLevel(r.hearts) > oldLv) setTimeout(() => toast('❤️ ' + r.name + ' is now your ' + REL[relLevel(r.hearts)][0] + '!'), 600);
     addStars(happy ? (q === 'perfect' ? ECON.stars.perfect : ECON.stars.good) : ECON.stars.bad);
     S.stats.served++; S.stats.servedToday++; this.servedNow++;
+    if (spot && happy) setTimeout(() => floater(c.x, c.y - L.s * 3.3, '🎯 Exactly what I wanted!', '#9fe2b5', 14), 150);
     if (q === 'perfect') {
       S.stats.perfect++; sfx('perfect'); Particles.emit(c.x, c.y - L.s * 1.4, 26, { color: ['#f3d98b', '#fff', '#ff9ccf'], speed: 220, life: 1, shape: 'star', size: 6 });
       floater(c.x, c.y - L.s * 2.9, o.auto ? 'GOOD' : 'PERFECT!', '#f3d98b', 22); Engine.shake(3, .15);
       progressDaily('perfect', 1); if (c.want.vibe) progressDaily('perfectVibe', 1, c.want.vibe);
       if (P === 'skeptic') { this.bonusCust += 2; setTimeout(() => toast('🤨→😍 The Skeptic loved it and is telling friends! +2 customers'), 700); }
     } else if (q === 'good') { sfx('coin'); floater(c.x, c.y - L.s * 2.9, happy ? 'GOOD' : 'NOT GOOD ENOUGH', happy ? '#5fcf8a' : '#e0575b', 18); }
-    else { sfx('bad'); floater(c.x, c.y - L.s * 2.9, 'BAD BLEND', '#e0575b', 18); }
+    else { sfx('bad'); floater(c.x, c.y - L.s * 2.9, P === 'purist' && o.prod && PRODUCTS[o.prod].kind === 'perfume' ? 'I SAID NO SPRAYS' : 'WRONG SCENT', '#e0575b', 18); }
     if (o.ids && c.want.vibe && o.ids.every(id => getScent(id).vibe === c.want.vibe)) progressDaily('blendVibeOnly', 1, c.want.vibe);
     this.leave(c, happy, happy ? (P === 'kid' ? '😄 yay!' : 'Thank you!') : (q === 'bad' ? 'Ugh…' : 'Hmm, no.'));
     checkAch(); save();
-  },
-  sell(id) {
-    const c = this.serving; if (!c) return; const s = getScent(id); if (!inStock(id)) return;
-    let qty = 1;
-    if (c.want.type === 'suggest' && S.stock[id] >= stockCap() - 2 && S.stock[id] >= 2) qty = 2;
-    S.stock[id] -= qty; S.stats.bottlesSold += qty;
-    const ok = c.want.type === 'suggest' || s.vibe === c.want.vibe;
-    const q = ok ? (c.want.type === 'suggest' || c.rec.fav.includes(id) ? 'perfect' : 'good') : 'bad';
-    const price = Math.round(scentPrice(s) * qty * (c.pers === 'collector' ? 1.6 : 1) * (c.pers === 'kid' ? .5 : 1));
-    closeSheet(); this.serving = null;
-    this.complete(c, q === 'perfect' && c.want.type !== 'suggest' ? 'good' : q, price, { fav: c.rec.fav.includes(id) });
   },
   sellIncense() {
     const c = this.serving; if (!c) return;
     if (S.incense <= 0) { toast('Out of incense — buy more from Wayne in the morning.'); return; }
     S.incense--; closeSheet(); this.serving = null;
-    this.complete(c, 'good', ECON.incensePrice * 2, {});
+    // incense has no scent family, so it's "good" — perfect for someone who came for it
+    this.complete(c, c.want.need === 'incense' ? 'perfect' : 'good', this.salePrice(c, 'incense'), { prod: 'incense' });
   },
   gift(k) {
     const c = this.serving; if (!c) return; const r = S.customers[c.rec.name] || c.rec;
@@ -1306,7 +1378,7 @@ const Day = {
     r.hearts += gain; r.lastDay = S.day; S.gifted[r.name] = S.day; c.giftedToday = true; S.stats.gifts++;
     floater(c.x, c.y - L.s * 2.4, '+' + gain + ' ❤️', '#ff8a8a', 18); floater(c.x, c.y - L.s * 2.9, msg, '#fff', 14);
     progressDaily('gift', 1);
-    if (c.want.type === 'sample') { closeSheet(); this.serving = null; this.complete(c, 'good', 0, {}); return; }
+    if (c.want.need === 'sample') { closeSheet(); this.serving = null; this.complete(c, 'good', 0, {}); return; }
     c.pat = Math.min(c.maxPat, c.pat + 6);
     this.mode = 'main'; this.renderServe(); checkAch(); save();
   },
@@ -1398,7 +1470,7 @@ const Day = {
     g.fillStyle = '#fff'; rr(g, x - w / 2, y - h, w, h, 10); g.fill();
     g.beginPath(); g.moveTo(x - 6, y - 1); g.lineTo(x, y + 8); g.lineTo(x + 6, y - 1); g.fill();
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = Math.round(s * .3) + 'px system-ui';
-    const w2 = c.want, icon = w2.type === 'rare' ? '💎' : w2.type === 'incense' ? '🪔' : w2.type === 'sample' ? '🧪' : w2.type === 'suggest' ? '❓' : VIBE_ICON[w2.vibe];
+    const w2 = c.want, icon = w2.asked ? PRODUCTS[w2.need] ? PRODUCTS[w2.need].ic : '🧪' : c.pers === 'collector' ? '💎' : w2.vibe ? VIBE_ICON[w2.vibe] : w2.need === 'sample' ? '🧪' : c.pers === 'homebody' ? '🏠' : '❓';
     g.fillText(icon, x - w * .22, y - h / 2);
     g.fillStyle = '#111'; g.font = '800 ' + Math.round(s * .24) + 'px system-ui'; g.fillText('$' + w2.budget, x + w * .18, y - h / 2);
     g.font = Math.round(s * .26) + 'px system-ui'; g.fillText(PERSONALITIES[c.pers].ic, x + w / 2 - 2, y - h + 2);
@@ -1412,11 +1484,11 @@ const Day = {
 /* ---------------- DAY ACTIONS (all through the dispatcher) ---------------- */
 ACT.srvMode = m => { Day.mode = m; Day.pickSel = []; Day.showAll = false; Day.renderServe(); };
 ACT.srvAll = () => { Day.showAll = !Day.showAll; Day.renderServe(); };
-ACT.srvPick = id => { const i = Day.pickSel.indexOf(id); if (i >= 0) Day.pickSel.splice(i, 1); else if (Day.pickSel.length < 3) Day.pickSel.push(id); else { Day.pickSel.shift(); Day.pickSel.push(id); } Day.renderServe(); };
+ACT.srvPick = id => { const max = Day.prod ? PRODUCTS[Day.prod].maxOils : 3, i = Day.pickSel.indexOf(id); if (i >= 0) Day.pickSel.splice(i, 1); else if (Day.pickSel.length < max) Day.pickSel.push(id); else { Day.pickSel.shift(); Day.pickSel.push(id); } Day.renderServe(); };
 ACT.srvWrap = () => { Day.wrap = !Day.wrap; Day.renderServe(); };
 ACT.srvBlend = () => Day.doBlend();
-ACT.srvSell = id => Day.sell(id);
-ACT.srvIncense = () => Day.sellIncense();
+ACT.srvProd = k => Day.chooseProduct(k);
+ACT.srvAsk = () => Day.ask();
 ACT.srvGift = k => Day.gift(k);
 ACT.closeUp = () => {
   if (Engine.mode !== Day) return;
@@ -1577,7 +1649,8 @@ const Night = {
     const tw = this.towers.find(o => o.c === c && o.r === r);
     if (tw) return this.towerSheet(tw);
     if (v === 0) return this.buildSheet(c, r);
-    if (v === 1 && r > 0) return this.trapSheet(c, r);
+    if (v === 1) return this.trapSheet(c, r);
+    if (v === 2 || v === 4) toast('Towers go on the glowing floor tiles. Oil Slick and Incense Smoke go on the walkway where thieves walk.', 3200);
     if (v === 3) toast('🔐 The safe: ' + Math.ceil(this.safe) + '/' + this.safeMax + ' health');
   },
   towerCost(k) { return Math.round(TOWERS[k].cost * (1 - this.discount)); },
@@ -1598,19 +1671,53 @@ const Night = {
     for (const k of TOWER_ORDER) {
       const T = TOWERS[k]; if (T.paid && !S.purchases.includes(k)) continue;
       const [ok, why] = this.canPlace(k), st = T.scent ? (S.stock[T.scent] || 0) : null;
-      h += '<button class="item' + (ok ? '' : ' off') + '" data-act="placeTower" data-arg="' + k + '"' + (ok ? '' : ' disabled') + '>' +
-        '<span class="dot" style="width:22px;height:22px;background:' + T.color + ';box-shadow:0 0 10px ' + T.color + '"></span><span class="t"><b>' + T.name + '</b><small>' + T.insp + ' · ' + T.desc + '</small><small>' + (st !== null ? '🧴 ' + st + ' in stock (uses 1)' : 'no stock needed') + (ok ? '' : ' · <span style="color:#e0575b">' + why + '</span>') + '</small></span><span class="price">' + (T.cost ? '$' + this.towerCost(k) : 'FREE') + '</span></button>';
+      h += '<div class="row" style="gap:6px;align-items:stretch"><button class="item' + (ok ? '' : ' off') + '" style="flex:1" data-act="placeTower" data-arg="' + k + '"' + (ok ? '' : ' disabled') + '>' +
+        '<span class="dot" style="width:22px;height:22px;background:' + T.color + ';box-shadow:0 0 10px ' + T.color + '"></span><span class="t"><b>' + T.name + '</b><small>' + T.insp + ' · ' + T.desc + '</small><small>' + (st !== null ? '🧴 ' + st + ' in stock (uses 1)' : 'no stock needed') + (ok ? '' : ' · <span style="color:#e0575b">' + why + '</span>') + '</small></span><span class="price">' + (T.cost ? '$' + this.towerCost(k) : 'FREE') + '</span></button>' +
+        '<button class="iconbtn" style="align-self:center;min-width:40px;min-height:40px" data-act="towerInfo" data-arg="' + k + '" aria-label="How ' + T.name + ' works">ℹ️</button></div>';
     }
     sheet(h + '</div>');
   },
+  /* ---------- traps: limited uses + limited time (time only runs during a wave) ---------- */
+  trapMax(T, lv) { return { uses: Math.round(T.uses * (1 + .5 * (lv - 1))), life: T.life + 10 * (lv - 1), slow: Math.min(.85, T.slow + .07 * (lv - 1)), dps: T.dps * (1 + .5 * (lv - 1)) }; },
+  trapUpCost(T, lv) { return Math.round(T.cost * .9 * lv); },
   trapSheet(c, r) {
     this.sel = [c, r];
-    let h = '<div class="row" style="justify-content:space-between"><h3>Place a trap on the aisle</h3><button class="iconbtn" data-act="closeSheet">✕</button></div><div class="small mute">Traps are one-time use. You have 🪔 ' + S.incense + ' incense.</div><div class="list" style="margin-top:8px">';
+    const tr = this.traps.find(t => t.c === c && t.r === r);
+    if (tr) return this.trapInfo(tr);
+    let h = '<div class="row" style="justify-content:space-between"><h3>Place a trap on the walkway</h3><button class="iconbtn" data-act="closeSheet">✕</button></div>' +
+      '<div class="small mute">Traps catch a set number of thieves, and only count down while a wave is running — so set them up any time. Tap a trap later to refill or upgrade it. You have 🪔 ' + S.incense + ' incense.</div><div class="list" style="margin-top:8px">';
     for (const k in TRAPS) {
-      const T = TRAPS[k], ok = S.gold >= T.cost && S.incense >= T.incense && !this.traps.some(t => t.c === c && t.r === r);
-      h += '<button class="item' + (ok ? '' : ' off') + '" data-act="placeTrap" data-arg="' + k + '"' + (ok ? '' : ' disabled') + '><span class="dot" style="width:22px;height:22px;background:' + T.color + '"></span><span class="t"><b>' + T.name + '</b><small>' + T.desc + '</small></span><span class="price">$' + T.cost + '</span></button>';
+      const T = TRAPS[k], m = this.trapMax(T, 1), ok = S.gold >= T.cost && S.incense >= T.incense;
+      h += '<button class="item' + (ok ? '' : ' off') + '" data-act="placeTrap" data-arg="' + k + '"' + (ok ? '' : ' disabled') + '><span class="dot" style="width:22px;height:22px;background:' + T.color + '"></span><span class="t"><b>' + T.name + '</b><small>' + T.desc + '</small>' +
+        '<small>Catches <b>' + m.uses + ' thieves</b> or lasts <b>' + m.life + 's</b> of wave time · slows ' + Math.round(m.slow * 100) + '%' + (m.dps ? ' · ' + m.dps + ' damage/sec' : '') + (T.incense ? ' · uses ' + T.incense + ' 🪔' : '') + '</small>' +
+        (ok ? '' : '<small style="color:#e0575b">' + (S.gold < T.cost ? 'Need $' + T.cost : 'Need ' + T.incense + ' incense — buy it from Wayne in the morning') + '</small>') + '</span><span class="price">$' + T.cost + '</span></button>';
     }
     sheet(h + '</div>');
+  },
+  trapInfo(tr) {
+    const T = TRAPS[tr.k], m = this.trapMax(T, tr.lv), up = this.trapUpCost(T, tr.lv), refill = Math.round(T.cost / 2);
+    const full = tr.uses >= m.uses && tr.life >= m.life;
+    const canUp = tr.lv < 3 && S.gold >= up && S.incense >= T.incense, canRe = !full && S.gold >= refill && S.incense >= T.incense;
+    const n = this.trapMax(T, Math.min(3, tr.lv + 1));
+    sheet('<div class="row" style="justify-content:space-between"><h3>' + T.name + ' · Lv ' + tr.lv + '</h3><button class="iconbtn" data-act="closeSheet">✕</button></div><div class="small mute">' + T.desc + '</div>' +
+      '<div class="card"><div class="kv"><span>Thieves left</span><span>' + tr.uses + ' / ' + m.uses + '</span><span>Time left</span><span>' + Math.ceil(tr.life) + 's / ' + m.life + 's</span><span>Slows</span><span>' + Math.round(m.slow * 100) + '%</span>' + (m.dps ? '<span>Damage</span><span>' + m.dps + '/sec</span>' : '') + '</div>' +
+      '<div class="small mute" style="margin-top:6px">It dries up when either runs out. Time only counts down while a wave is running.</div></div>' +
+      '<button class="btn" data-act="refillTrap"' + (canRe ? '' : ' disabled') + '>🔄 ' + (full ? 'Already full' : 'Refill — $' + refill) + '<small>back to ' + m.uses + ' thieves and ' + m.life + 's' + (T.incense ? ' · uses ' + T.incense + ' 🪔' : '') + '</small></button>' +
+      '<button class="btn alt" data-act="upTrap"' + (canUp ? '' : ' disabled') + '>⬆️ ' + (tr.lv >= 3 ? 'Max level' : 'Upgrade to Lv ' + (tr.lv + 1) + ' — $' + up) + '<small>' + (tr.lv >= 3 ? 'as strong as it gets' : n.uses + ' thieves · ' + n.life + 's · slows ' + Math.round(n.slow * 100) + '%' + (n.dps ? ' · ' + n.dps + ' dmg/sec' : '') + ' · also refills it') + '</small></button>');
+  },
+  refillTrap() {
+    const [c, r] = this.sel, tr = this.traps.find(t => t.c === c && t.r === r); if (!tr) return;
+    const T = TRAPS[tr.k], m = this.trapMax(T, tr.lv), cost = Math.round(T.cost / 2);
+    if (S.gold < cost || S.incense < T.incense) return;
+    S.gold -= cost; S.incense -= T.incense; tr.uses = m.uses; tr.life = m.life; tr.hit = new Set();
+    sfx('place'); this.trapInfo(tr); updHud(); save();
+  },
+  upTrap() {
+    const [c, r] = this.sel, tr = this.traps.find(t => t.c === c && t.r === r); if (!tr || tr.lv >= 3) return;
+    const T = TRAPS[tr.k], cost = this.trapUpCost(T, tr.lv);
+    if (S.gold < cost || S.incense < T.incense) return;
+    S.gold -= cost; S.incense -= T.incense; tr.lv++; const m = this.trapMax(T, tr.lv); tr.uses = m.uses; tr.life = m.life; tr.hit = new Set();
+    sfx('unlock'); Particles.emit(this.tx(c), this.ty(r), 20, { color: [T.color, '#f3d98b'], speed: 140, shape: 'star' }); this.trapInfo(tr); updHud(); save();
   },
   place(k) {
     const [ok, why] = this.canPlace(k); if (!ok) { toast(why); return; }
@@ -1627,8 +1734,11 @@ const Night = {
   placeTrap(k) {
     const T = TRAPS[k], [c, r] = this.sel;
     if (S.gold < T.cost || S.incense < T.incense) return;
+    if (this.traps.some(t => t.c === c && t.r === r)) return;
     S.gold -= T.cost; S.incense -= T.incense;
-    this.traps.push({ k, c, r, life: T.life, t: 0 }); closeSheet(); sfx('place'); updHud(); save();
+    const m = this.trapMax(T, 1);
+    this.traps.push({ k, c, r, lv: 1, uses: m.uses, life: m.life, t: 0, hit: new Set() }); closeSheet(); sfx('place');
+    Particles.emit(this.tx(c), this.ty(r), 14, { color: [T.color, '#fff'], speed: 90, life: .5 }); updHud(); save();
   },
   towerStats(tw) {
     const T = TOWERS[tw.k], L = 1 + (tw.lv - 1);
@@ -1639,13 +1749,51 @@ const Night = {
     };
   },
   upCost(tw) { const T = TOWERS[tw.k]; return Math.round((T.cost || 60) * .65 * tw.lv); },
+  // base numbers for a level (no night buffs) — same formulas as towerStats
+  lvStats(k, lv) { const T = TOWERS[k]; return { dmg: Math.round(T.dmg * (1 + .45 * (lv - 1))), rate: T.rate * (1 + .08 * (lv - 1)), range: T.range * (1 + .1 * (lv - 1)) }; },
+  // plain-words "how it works", built from the tower's real powers so it always matches the game
+  towerHow(k) {
+    const T = TOWERS[k], p = [];
+    const speed = T.rate >= 2 ? 'very fast' : T.rate >= 1.2 ? 'fast' : T.rate >= .8 ? 'steady' : T.rate >= .4 ? 'slow' : 'very slow';
+    p.push('Shoots the thief closest to your safe (thieves running off with loot come first), ' + speed + ' (' + T.rate.toFixed(2) + ' shots a second), reaching ' + T.range.toFixed(1) + ' tiles.');
+    if (T.slow) p.push('Each hit slows the thief ' + Math.round(T.slow[0] * 100) + '% for ' + T.slow[1] + 's.');
+    if (T.burn) p.push('Sets thieves on fire: ' + T.burn[0] + ' damage a second for ' + T.burn[1] + 's after the hit.');
+    if (T.splash) p.push('Splash: thieves standing within ' + T.splash + ' tiles of the target take 60% damage too.');
+    if (T.crack) p.push('Breaks an Armored Duper\'s shield in one shot (other towers need 3 hits).');
+    if (T.boss) p.push('Does +' + Math.round((T.boss - 1) * 100) + '% damage to bosses.');
+    if (T.aura) p.push('Slow zone: every thief within ' + T.aura[1] + ' tiles walks ' + Math.round(T.aura[0] * 100) + '% slower, even without being hit.');
+    if (T.chain) p.push('Chain hit: jumps to ' + (T.chain - 1) + ' more thieves nearby for 70% damage.');
+    if (T.stun) p.push('Freezes bosses for ' + T.stun + 's on each hit.');
+    if (T.reveal) p.push('Its mist shows invisible Ghost thieves so all towers can hit them.');
+    if (T.scent) p.push('Uses 1 bottle of its oil from your stock when you build it.');
+    if (T.max) p.push('You can only have ' + T.max + (k === 'starter' ? ' (more with night upgrades).' : '.'));
+    return p.join(' ');
+  },
+  // "Lv1 → Lv2 → Lv3" table
+  lvTable(k, cur = 0) {
+    const T = TOWERS[k]; let h = '<div class="kv lvtab"><span></span><span><b>Damage · Shots/s · Range · Cost</b></span>';
+    for (let lv = 1; lv <= 3; lv++) {
+      const s = this.lvStats(k, lv), cost = lv === 1 ? (T.cost ? '$' + this.towerCost(k) : 'free') : '+$' + Math.round((T.cost || 60) * .65 * (lv - 1));
+      h += '<span' + (lv === cur ? ' class="gold"' : '') + '>Lv ' + lv + (lv === cur ? ' (now)' : '') + '</span><span' + (lv === cur ? ' class="gold"' : '') + '>' + s.dmg + ' · ' + s.rate.toFixed(2) + ' · ' + s.range.toFixed(1) + ' · ' + cost + '</span>';
+    }
+    return h + '</div><div class="small mute">Each upgrade: +45% damage, +8% faster, +10% range. Specials (slow, burn, splash…) stay with every level.</div>';
+  },
+  towerInfo(k) {
+    const T = TOWERS[k];
+    sheet('<div class="row" style="justify-content:space-between"><h3>' + T.name + '</h3><button class="iconbtn" data-act="closeSheet">✕</button></div><div class="small mute">' + T.insp + '</div>' +
+      '<div class="card"><b>How it works</b><div class="small" style="margin-top:4px">' + this.towerHow(k) + '</div></div>' +
+      '<div class="card"><b>Upgrades</b>' + this.lvTable(k) + '</div>' +
+      '<div class="row"><button class="btn alt" data-act="buildBack" style="flex:1">Back</button>' + (this.canPlace(k)[0] ? '<button class="btn" data-act="placeTower" data-arg="' + k + '" style="flex:2">Build it' + (T.cost ? ' — $' + this.towerCost(k) : '') + '</button>' : '<button class="btn" disabled style="flex:2">' + this.canPlace(k)[1] + '</button>') + '</div>');
+  },
   towerSheet(tw) {
     this.selT = tw; const T = TOWERS[tw.k], st = this.towerStats(tw);
     const up = this.upCost(tw), canUp = tw.lv < 3 && S.gold >= up;
     const sell = Math.round(tw.invested * .6);
     sheet('<div class="row" style="justify-content:space-between"><h3>' + T.name + ' · Lv ' + tw.lv + '</h3><button class="iconbtn" data-act="closeSheet">✕</button></div><div class="small mute">' + T.insp + '</div>' +
-      '<div class="card"><div class="kv"><span>Damage</span><span>' + Math.round(st.dmg) + '</span><span>Shots / sec</span><span>' + st.rate.toFixed(2) + '</span><span>Range</span><span>' + st.range.toFixed(1) + ' tiles</span></div><div class="small mute" style="margin-top:6px">' + T.desc + '</div>' + (tw.off > 0 ? '<div class="small" style="color:#e0575b">Knocked out for ' + Math.ceil(tw.off) + 's</div>' : '') + '</div>' +
-      '<button class="btn" data-act="upTower"' + (canUp ? '' : ' disabled') + '>⬆️ ' + (tw.lv >= 3 ? 'Max level' : 'Upgrade — $' + up) + '<small>+45% damage, +10% range, faster</small></button>' +
+      '<div class="card"><div class="kv"><span>Damage</span><span>' + Math.round(st.dmg) + '</span><span>Shots / sec</span><span>' + st.rate.toFixed(2) + '</span><span>Range</span><span>' + st.range.toFixed(1) + ' tiles</span></div><div class="small mute" style="margin-top:4px">Right now, with tonight\'s bonuses.</div>' + (tw.off > 0 ? '<div class="small" style="color:#e0575b">Knocked out for ' + Math.ceil(tw.off) + 's</div>' : '') + '</div>' +
+      '<div class="card"><b>How it works</b><div class="small" style="margin-top:4px">' + this.towerHow(tw.k) + '</div></div>' +
+      '<div class="card"><b>Upgrades</b>' + this.lvTable(tw.k, tw.lv) + '</div>' +
+      '<button class="btn" data-act="upTower"' + (canUp ? '' : ' disabled') + '>⬆️ ' + (tw.lv >= 3 ? 'Max level' : 'Upgrade to Lv ' + (tw.lv + 1) + ' — $' + up) + '<small>' + (tw.lv >= 3 ? 'as strong as it gets' : (() => { const n = this.lvStats(tw.k, tw.lv + 1), o = this.lvStats(tw.k, tw.lv); return 'damage ' + o.dmg + ' → ' + n.dmg + ' · range ' + o.range.toFixed(1) + ' → ' + n.range.toFixed(1) + (S.gold < up ? ' · need $' + up : ''); })()) + '</small></button>' +
       '<button class="btn red" data-act="sellTower">💰 Sell for $' + sell + '<small>the bottle is not returned</small></button>');
   },
   upgrade() { const tw = this.selT; if (!tw || tw.lv >= 3) return; const c = this.upCost(tw); if (S.gold < c) return; S.gold -= c; tw.invested += c; tw.lv++; sfx('unlock'); Particles.emit(this.tx(tw.c), this.ty(tw.r), 20, { color: '#f3d98b', speed: 140, shape: 'star' }); this.towerSheet(tw); updHud(); save(); },
@@ -1663,8 +1811,11 @@ const Night = {
       if (this.spawnT <= 0) { this.spawnThief(this.spawnQ.shift()); this.spawnT = Math.max(.35, 1.05 - this.n * .02); }
     }
     // traps
-    for (const tr of this.traps) { tr.life -= dt; tr.t += dt; }
-    this.traps = this.traps.filter(t => t.life > 0);
+    // traps only wear out while a wave is running (setting up between waves is free)
+    for (const tr of this.traps) { tr.t += dt; if (this.state === 'wave') tr.life -= dt; }
+    const gone = this.traps.filter(t => t.life <= 0 || t.uses <= 0);
+    gone.forEach(t => floater(this.tx(t.c), this.ty(t.r) - this.T * .4, TRAPS[t.k].name + ' used up', '#bbb', 12));
+    if (gone.length) this.traps = this.traps.filter(t => !gone.includes(t));
     // thieves
     for (const th of this.thieves) this.moveThief(th, dt);
     // towers
@@ -1695,7 +1846,12 @@ const Night = {
     if (th.stunT > 0) { th.stunT -= dt; return; }
     if (th.slowT > 0) th.slowT -= dt;
     let mult = 1 - (th.slowT > 0 ? th.slow : 0);
-    for (const tr of this.traps) { if (Math.abs(tr.c - th.x) < .55 && Math.abs(tr.r - th.y) < .55) { const T = TRAPS[tr.k]; mult = Math.min(mult, 1 - T.slow); if (T.dps) this.damage(th, T.dps * dt, null, true); if (th.dead) return; } }
+    for (const tr of this.traps) {
+      if (tr.uses <= 0 || Math.abs(tr.c - th.x) >= .55 || Math.abs(tr.r - th.y) >= .55) continue;
+      if (!tr.hit.has(th)) { if (tr.uses <= 0) continue; tr.hit.add(th); tr.uses--; }   // each thief uses it up once
+      const m = this.trapMax(TRAPS[tr.k], tr.lv); mult = Math.min(mult, 1 - m.slow);
+      if (m.dps) this.damage(th, m.dps * dt, null, true); if (th.dead) return;
+    }
     for (const tw of this.towers) { const T = TOWERS[tw.k]; if (T.aura && tw.off <= 0 && Math.hypot(tw.c - th.x, tw.r - th.y) < T.aura[1]) mult = Math.min(mult, 1 - T.aura[0]); }
     if (this.stormT > 0) mult *= .85;
     // skills
@@ -1930,7 +2086,11 @@ const Night = {
     for (const tr of this.traps) { const x = this.tx(tr.c), y = this.ty(tr.r), Tt = TRAPS[tr.k]; g.globalAlpha = Math.min(1, tr.life / 2) * .7; g.fillStyle = Tt.color;
       if (tr.k === 'smoke') for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(x + Math.sin(tr.t * 1.3 + i * 2) * T * .25, y + Math.cos(tr.t + i) * T * .2, T * (.22 + .06 * Math.sin(tr.t * 2 + i)), 0, 6.283); g.fill(); }
       else { g.beginPath(); g.ellipse(x, y, T * .42, T * .3, 0, 0, 6.283); g.fill(); g.fillStyle = '#fff6'; g.beginPath(); g.ellipse(x - T * .1, y - T * .08, T * .1, T * .05, 0, 0, 6.283); g.fill(); }
-      g.globalAlpha = 1; }
+      g.globalAlpha = 1;
+      // uses-left badge
+      g.fillStyle = '#000b'; rr(g, x + T * .08, y - T * .48, T * .38, T * .26, 5); g.fill();
+      g.fillStyle = tr.uses <= 2 ? '#ff8a8a' : '#fff'; g.font = '800 ' + Math.round(T * .18) + 'px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(tr.uses + (tr.lv > 1 ? '·' + tr.lv : ''), x + T * .27, y - T * .35); }
     // safe
     const sx = this.tx(M.safe[0]), sy = this.ty(M.safe[1]), pct = clamp(this.safe / this.safeMax, 0, 1);
     const sg = g.createRadialGradient(sx, sy, 2, sx, sy, T * 1.6); sg.addColorStop(0, 'rgba(243,217,139,' + (.35 + .1 * Math.sin(t * 3)) + ')'); sg.addColorStop(1, '#0000'); g.fillStyle = sg; g.fillRect(sx - T * 2, sy - T * 2, T * 4, T * 4);
@@ -2008,6 +2168,10 @@ ACT.rebuildTowers = () => {
   closeSheet(); toast('🔁 Rebuilt ' + n + ' tower' + (n === 1 ? '' : 's') + (miss ? ' · ' + miss + ' skipped (gold or stock)' : ''), 2600);
 };
 ACT.placeTrap = k => Night.placeTrap(k);
+ACT.refillTrap = () => Night.refillTrap();
+ACT.towerInfo = k => Night.towerInfo(k);
+ACT.buildBack = () => { const [c, r] = Night.sel; Night.buildSheet(c, r); };
+ACT.upTrap = () => Night.upTrap();
 ACT.upTower = () => Night.upgrade();
 ACT.sellTower = () => Night.sell();
 ACT.nightSpeed = () => { Night.speed = Night.speed > 1 ? 1 : 2; updHud(); toast(Night.speed > 1 ? '⏩ Double speed' : '▶️ Normal speed'); };
@@ -2125,7 +2289,7 @@ function mRestock() {
   const list = allScents().filter(s => rsFilter === 'All' || (rsFilter === 'Towers' ? towerScents.includes(s.id) : s.vibe === rsFilter));
   h += '<div class="list">' + list.map(s => {
     const st = S.stock[s.id] || 0, w = wholesale(s), full = st >= stockCap();
-    return '<div class="item"><span class="dot" style="background:' + VIBE_COLOR[s.vibe] + '"></span><span class="t"><b>' + esc(s.short) + (towerScents.includes(s.id) ? ' 🛡️' : '') + (isRare(s) ? ' 💎' : '') + '</b><small>' + (s.insp ? 'inspired by ' + esc(s.insp) + ' · ' : '') + st + '/' + stockCap() + ' · sells $' + scentPrice(s) + '</small></span>' +
+    return '<div class="item"><span class="dot" style="background:' + VIBE_COLOR[s.vibe] + '"></span><span class="t"><b>' + esc(s.short) + (towerScents.includes(s.id) ? ' 🛡️' : '') + (isRare(s) ? ' 💎' : '') + '</b><small>' + (s.insp ? 'inspired by ' + esc(s.insp) + ' · ' : '') + s.vibe + ' · ' + st + '/' + stockCap() + ' bottles</small></span>' +
       '<button class="chip" data-act="buyStock" data-arg="' + s.id + ':1"' + (full || S.gold < w ? ' disabled style="opacity:.4"' : '') + '>+1 $' + w + '</button><button class="chip" data-act="buyStock" data-arg="' + s.id + ':5"' + (full || S.gold < w ? ' disabled style="opacity:.4"' : '') + '>+5</button></div>';
   }).join('') + '</div>';
   return h;
@@ -2445,20 +2609,42 @@ const ONLINE = !!LEADERBOARD_URL && location.protocol !== 'file:';
 function submitScore(kind, score, paid) {
   if (!ONLINE) return;
   // The SERVER must validate every score before it counts — real prizes are on the line.
-  const body = { pid: S.pid, name: S.name, kind, score, day: S.day, paid: !!paid, ts: Date.now(), v: SAVE_VERSION };
+  const body = { pid: S.pid, name: S.name, kind, score, day: S.day, paid: !!(paid || S.flags.booster), ts: Date.now(), v: SAVE_VERSION };
   body.sig = hashStr(JSON.stringify(body) + ':' + S.pid);
   try { fetch(LEADERBOARD_URL + '/score', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => { }); } catch (e) { }
 }
 async function purchaseItem(id) {
-  if (!PURCHASE_URL) { modal('<h3>💳 Payments open at launch</h3><p>The Vault Shop is ready, but real-money payments aren\'t switched on yet. Nothing was charged.</p><button class="btn" data-act="closeModal">OK</button>'); return; }
+  if (!PURCHASE_URL || !ONLINE) { modal('<h3>💳 Payments open at launch</h3><p>The Vault Shop is ready, but real-money payments aren\'t switched on yet. Nothing was charged.</p><button class="btn" data-act="closeModal">OK</button>'); return; }
   // Server creates the checkout (e.g. Stripe) and VALIDATES the payment before granting anything.
   try {
     const r = await fetch(PURCHASE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pid: S.pid, item: id }) });
     const j = await r.json();
-    if (j.checkoutUrl) { location.href = j.checkoutUrl; return; }
+    if (j.checkoutUrl) { save(true); location.href = j.checkoutUrl; return; }
+    if (j.error === 'payments not set up') { modal('<h3>💳 Payments open at launch</h3><p>The Vault Shop is ready, but real-money payments aren’t switched on yet. Nothing was charged.</p><button class="btn" data-act="closeModal">OK</button>'); return; }
     if (j.ok && j.verified) { grantItem(id); toast('✅ Purchase complete!'); }
     else toast('Purchase not completed.');
   } catch (e) { toast('Could not reach the payment server.'); }
+}
+// After Stripe sends the player back: ask the server (which asks Stripe) what was really paid, then hand it over once.
+async function checkPurchases() {
+  if (!ONLINE) return;
+  const base = LEADERBOARD_URL + '/purchase';
+  try {
+    const q = new URLSearchParams(location.search), sid = q.get('paid');
+    if (sid) {
+      history.replaceState(null, '', location.pathname);
+      if (sid === 'cancel') { toast('Purchase cancelled. Nothing was charged.'); return; }
+      await fetch(base + '/verify?pid=' + encodeURIComponent(S.pid) + '&session=' + encodeURIComponent(sid));
+    }
+    const j = await (await fetch(base + '/pending?pid=' + encodeURIComponent(S.pid))).json();
+    if (j.booster) S.flags.booster = true;
+    if (!j.items || !j.items.length) return;
+    const done = [];
+    for (const p of j.items) { if ((S.grantedSessions || []).includes(p.session)) { done.push(p.session); continue; } grantItem(p.item); (S.grantedSessions = S.grantedSessions || []).push(p.session); done.push(p.session); }
+    save(true);
+    await fetch(base + '/ack', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pid: S.pid, sessions: done }) });
+    sfx('win'); modal('<h3 class="center">✅ Thank you!</h3><p class="center">Your purchase is in your shop now.</p>' + (S.flags.booster ? '<p class="small mute center">Purchases that help you play mean your scores still show on the board, but no longer win prizes — prizes are only for 100% free play.</p>' : '') + '<button class="btn" data-act="closeModal">Great!</button>');
+  } catch (e) { }
 }
 function grantItem(id) {
   if (id.startsWith('gold')) S.gold += +id.slice(4);
@@ -2485,6 +2671,7 @@ function claimSteps() {
 function awardPrize(key) {
   if (S.prizes.some(p => p.key === key)) return;
   const P = PRIZES[key]; if (!P || P.online) return;
+  if (S.flags.booster) { toast('🏅 Goal reached! (Prizes are for 100% free play only — thanks for supporting the shop!)', 3500); return; }
   const pr = { key, name: P.name, when: P.when, code: prizeCode(key), ts: Date.now(), used: false };
   S.prizes.push(pr); save(true);
   registerPrize(pr);
@@ -2529,7 +2716,7 @@ function storyOnce(key) { if (S.flags['st_' + key]) return false; S.flags['st_' 
 function storyDayStart() {
   const d = S.day;
   const later = f => setTimeout(() => { if (Engine.mode === Day) f(); }, 700);
-  if (d === 1 && storyOnce('d1')) later(() => say('nasim', 'Welcome to <b>The Scent Lab</b>, Mohamad! I\'m Nasim, your AI nose. By day we serve customers — tap them and blend 3 oils that match the vibe they want. By night, thieves come for the shop… and we fight back with our perfumes. Ready?', [{ t: 'Let\'s open the shop!', v: 1 }], () => toast('👆 Tap the first customer', 3000)));
+  if (d === 1 && storyOnce('d1')) later(() => say('nasim', 'Welcome to <b>The Scent Lab</b>, Mohamad! I\'m Nasim, your AI nose. By day we serve customers — tap them, listen to what they need, and sell them the right thing — an oil roller, a perfume spray or incense — made with oils that match their vibe. By night, thieves come for the shop… and we fight back with our perfumes. Ready?', [{ t: 'Let\'s open the shop!', v: 1 }], () => toast('👆 Tap the first customer', 3000)));
   if (d === 2 && storyOnce('d2')) later(() => say('wayne', 'Mohamad, my brother! New shipment from Africa Imports just landed. Before I write up your prices… how are we doing business?', [
     { t: '🤝 "Family first, Wayne. I trust you."', s: 'Wayne will give you his friends price (10% cheaper restocks)', v: 'nice' },
     { t: '💪 "Give me your lowest price or I walk."', s: '+5 free bottles now, but his prices go up 12%', v: 'haggle' },
@@ -2778,7 +2965,7 @@ ACT.resetGame = () => ask('Reset everything?', 'This erases your gold, stock, cu
 /* ---------------- VAULT SHOP (real money, double-tap to confirm) ---------------- */
 let vaultArm = null, vaultArmT = 0;
 function pgVault() {
-  let h = '<div class="card"><b>Real money · US dollars</b><div class="small mute">Everything is permanent unless it says otherwise. Tap <b>Buy</b> twice to confirm — no accidental charges. Paying speeds you up and unlocks exclusive gear; it <b>never</b> buys leaderboard rank or prize codes, and Oud Essence is never for sale.</div></div>';
+  let h = '<div class="card"><b>Real money · US dollars</b><div class="small mute">Payments are handled securely by Stripe. Gold, towers, boosts and the Season Pass help you play, so after buying one your scores still show on the board but <b>can no longer win prizes</b> (skins and outfits don’t count). Everything is permanent unless it says otherwise. Tap <b>Buy</b> twice to confirm — no accidental charges. Paying speeds you up and unlocks exclusive gear; it <b>never</b> buys leaderboard rank or prize codes, and Oud Essence is never for sale.</div></div>';
   for (const sec of VAULT) {
     h += '<div class="sec"><h2>' + sec.sec + '</h2></div>' + (sec.note ? '<div class="small mute">' + sec.note + '</div>' : '');
     h += '<div class="list">' + sec.items.map(([id, name, price, ic]) => { const owned = S.purchases.includes(id) && !id.startsWith('gold') && !['doublegold', 'restock', 'safehp'].includes(id); const armed = vaultArm === id && Date.now() - vaultArmT < 3500; return '<div class="item"><span style="font-size:24px">' + ic + '</span><span class="t"><b>' + name + '</b></span>' + (owned ? '<span class="tag">Owned</span>' : '<button class="chip' + (armed ? ' on' : '') + '" data-act="vaultBuy" data-arg="' + id + '">' + (armed ? 'Tap again: $' + price.toFixed(2) : '$' + price.toFixed(2)) + '</button>') + '</div>'; }).join('') + '</div>';
@@ -2929,7 +3116,7 @@ ACT.runSelfTest = () => {
   const g = dailyLogin();
   goHome();
   checkAch();
-  checkServerPrizes();
+  checkServerPrizes(); checkPurchases();
   if (g) setTimeout(() => {
     modal('<h3>🎁 Daily login gift</h3><p>Welcome back to The Scent Lab! Here\'s <b class="gold">$' + ECON.loginGift + '</b> for opening the shop today.</p><p>🔥 Streak: <b>' + g.streak + ' day' + (g.streak === 1 ? '' : 's') + '</b>' + (g.box ? '' : ' — open the game ' + (ECON.streakBox - g.streak % ECON.streakBox) + ' more day(s) in a row for a gift box!') + '</p>' + (g.box ? '<div class="card center" style="border-color:#d8b45a"><div style="font-size:40px">🎁</div><b>Gift box!</b><div>' + g.box.t + '</div></div>' : '') + '<button class="btn" data-act="closeModal">Thanks!</button>', { onClose: renderHome });
   }, 400);
