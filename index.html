@@ -1192,7 +1192,7 @@ const Day = {
     const w = c.want;
     let h = '<div class="row" style="justify-content:space-between;margin-top:6px"><b>What will you sell them?</b>' +
       (!w.asked ? '<button class="chip" data-act="srvAsk">🗣️ Ask what it\'s for' + (c.pers === 'firsttimer' ? '' : ' (−patience)') + '</button>' : '') + '</div>';
-    if (S.day <= 2) h += '<div class="small mute">Read what they say and their budget. The exact thing they came for = a bigger tip and an extra heart. Too expensive and they\'ll say no.</div>';
+    if (S.day <= 2) h += '<div class="small mute">Read what they say and their budget — each customer wants ONE thing: an oil roller, a perfume spray or incense, in one size. Offer the wrong thing and they say no; two wrong offers and they walk out. Not sure? Tap Ask.</div>';
     h += '<div class="list" style="margin-top:6px">';
     for (const k of PRODUCT_ORDER) {
       const Pr = PRODUCTS[k], over = Pr.price > w.budget;
@@ -1216,6 +1216,21 @@ const Day = {
   chooseProduct(k) {
     const c = this.serving; if (!c) return;
     const Pr = PRODUCTS[k], L = this.layout();
+    // every customer came for ONE thing (hidden need). Offer anything else and they turn it down;
+    // two wrong offers and they walk out — read the hint, check the budget, or Ask.
+    const need = c.want.need;
+    if (k !== need) {
+      const NP = PRODUCTS[need];
+      const why = need === 'sample' ? 'I just wanted to try a free sample!'
+        : NP.kind !== Pr.kind ? 'I didn\'t come for ' + (Pr.kind === 'oil' ? 'an oil' : Pr.kind === 'perfume' ? 'a spray' : 'incense') + ' — that\'s not what I need.'
+        : Pr.price > NP.price ? 'That\'s more than I need.' : 'That\'s too small for me.';
+      c.wrongOffers = (c.wrongOffers || 0) + 1; sfx('bad'); c.mood = 'meh';
+      if (c.wrongOffers >= 2) { closeSheet(); this.serving = null; addStars(-.05); this.leave(c, false, 'Not what I wanted…'); toast(esc(c.rec.name) + ' walked out — you didn\'t offer what they came for.', 2400); return; }
+      c.pat = Math.max(1.5, c.pat - c.maxPat * .25);
+      floater(c.x, c.y - L.s * 2.4, 'Not what I came for…', '#e0575b', 14);
+      toast(esc(c.rec.name) + ': "' + why + '" (one more wrong offer and they leave)', 2600);
+      return;
+    }
     if (Pr.price > c.want.budget) {
       // bargain hunters haggle if it's close; everyone else says no and gets a bit impatient
       if (c.pers === 'bargain' && Pr.price <= c.want.budget * 1.2) { this.prod = k; }
