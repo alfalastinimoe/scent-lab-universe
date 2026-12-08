@@ -170,6 +170,8 @@ body.sheetOpen #toast{bottom:auto;top:calc(62px + env(safe-area-inset-top,0px))}
 @media (max-aspect-ratio:1/1){body.nightMode .sheet{max-height:50%}}
 /* wide screens: menus open as a side panel so the shop / map stays visible */
 @media (min-width:900px) and (min-aspect-ratio:5/4){.sheet{left:auto;right:12px;bottom:12px;top:64px;width:430px;max-height:none;border:1px solid var(--gold3);border-radius:16px}}
+
+.buyreal{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:46px;min-height:44px;margin-left:6px;border:1px solid var(--gold3);border-radius:10px;text-decoration:none;font-size:18px;color:var(--gold2)}.buyreal small{font-size:9px;line-height:1}
 </style>
 </head>
 <body>
@@ -627,7 +629,10 @@ function faceSVG(look, mood = 'happy') {
 /* =========================================================
    DATA + THE NUMBER SHEET (all balance numbers live here)
    ========================================================= */
-const SHOP = { address: '2371 Arden Way, Sacramento', ig: '@thescentlab.ca', tiktok: '@alfalestiniperfumeshop' };
+const SHOP = { address: '2371 Arden Way, Sacramento', ig: '@thescentlab.ca', tiktok: '@alfalestiniperfumeshop', store: 'https://lsbrshop.com' };
+// Real products in the online store (lsbrshop.com) for each game scent
+const STORE_PRODUCT = {"s1":"al-haramain-amber-oud-gold-edition-perfume-oil","s2":"golden-sand-perfume-oil","s3":"amber-white-extreme-perfume-oil","s4":"amouage-reflection-perfume-oil","s5":"armaf-club-de-nuit-intense-man-perfume-oil","s6":"armani-black-carat-diamonds-perfume-oil","s7":"black-kenneth-cole-type-perfume-oil","s8":"black-butter-perfume-oil","s8a":"black-musk-perfume-oil","s9":"black-woman-perfume-oil","s9a":"blue-egyptian-musk-perfume-oil","s10":"bond-no-9-dubai-amethyst-perfume-oil","s11":"bond-no-9-greenwich-village-perfume-oil","s12":"bond-no-9-oud-supreme-perfume-oil","s13":"bond-no-9-tribeca-perfume-oil","s14":"bvlgari-aqva-perfume-oil","s15":"black-saffron-perfume-oil","s16":"caribbean-driftwood-perfume-oil","s17":"chanel-chance-eau-tendre-perfume-oil","s18":"chanel-coco-mademoiselle-perfume-oil","s19":"creed-aventus-perfume-oil","s20":"creed-aventus-for-her-perfume-oil","s21":"creed-oud-zarian-perfume-oil","s22":"d-g-light-blue-perfume-oil","s22a":"dior-fruit-blend-perfume-oil","s23":"dior-sauvage-perfume-oil","s24":"dior-sauvage-eau-de-parfum-perfume-oil","s25":"dior-sauvage-elixir-perfume-oil","s26":"egyptian-musk-ruby-silk-perfume-oil","s27":"forbidden-fruit-perfume-oil","s28":"frankincense-sandalwood-perfume-oil","s29":"gucci-guilty-perfume-oil","s30":"gucci-guilty-intense-perfume-oil","s31":"gucci-guilty-oud-perfume-oil","s32":"gucci-guilty-platinum-perfume-oil","s33":"initio-oud-for-greatness-perfume-oil","s34":"issey-miyake-perfume-oil","s35":"jamaican-fruit-perfume-oil","s36":"jimmy-choo-man-perfume-oil","s37":"jo-malone-oud-bergamot-perfume-oil","s38":"kayali-vanilla-candy-perfume-oil","s39":"kayali-yum-boujee-marshmallow-perfume-oil","s40":"oud-mumtaz-attar-perfume-oil","s41":"lv-afternoon-swim-perfume-oil","s42":"lv-attrape-reves-perfume-oil","s43":"louis-vuitton-california-dream-perfume-oil","s44":"louis-vuitton-contre-moi-perfume-oil","s45":"lv-imagination-perfume-oil","s46":"lv-limmensite-perfume-oil","s47":"lv-lovers-perfume-oil","s48":"lv-ombre-nomade-perfume-oil","s49":"lv-pacific-chill-perfume-oil","s50":"mfk-aqua-celestia-forte-perfume-oil","s51":"mfk-baccarat-rouge-540-perfume-oil","s51a":"mfk-baccarat-rouge-perfume-oil","s53":"mfk-oud-extrait-perfume-oil","s54":"mfk-oud-satin-mood-perfume-oil","s55":"delina-exclusif-perfume-oil","s56":"michelle-obama-perfume-oil","s57":"michelle-obama-renaissance-perfume-oil","s58":"oud-patchouli-resins-perfume-oil","s59":"oudh-fajr-attar-perfume-oil","s60":"paco-rabanne-1-million-golden-oud-perfume-oil","s61":"paco-rabanne-aqua-invictus-perfume-oil","s62":"pink-sugar-perfume-oil","s63":"valentino-donna-born-in-roma-coral-fantasy-perfume-oil","s64":"valentino-uomo-born-in-roma-perfume-oil","s65":"versace-bright-crystal-perfume-oil","s65a":"versace-dylan-blue-perfume-oil","s66":"versace-eros-perfume-oil","s67":"versace-eros-eau-de-parfum-perfume-oil","s68":"white-sandalwood-smoke-perfume-oil","s69":"wooden-wick-pink-pepper-vetiver-perfume-oil","s70":"xerjoff-erba-pura-perfume-oil","s71":"yves-saint-laurent-m7-oud-perfume-oil","s72":"ysl-mon-paris-perfume-oil","s73":"ysl-y-edp-perfume-oil","sT1":"khamrah"};
+const storeUrl = (id, where) => SHOP.store + (id && STORE_PRODUCT[id] ? '/products/' + STORE_PRODUCT[id] : '') + '?utm_source=scentlab_game&utm_medium=game&utm_campaign=' + (where || 'codex');
 // Online hooks — the publisher fills these in at launch. While null, the game runs fully offline.
 const LEADERBOARD_URL = 'https://scentlab-leaderboard.scentlab-server.workers.dev';   // e.g. 'https://api.example.com/scores'
 const PURCHASE_URL = null;      // e.g. 'https://api.example.com/purchase' (Stripe on the server)
@@ -2602,6 +2607,7 @@ function renderHome() {
     homeBtn('openVault', '💎', 'Vault Shop', 'Real-money shop: gold packs, exclusive towers and skins', 'vault') +
     homeBtn('openEssence', '🫙', 'Spend Essence', 'Spend your Oud Essence on permanent upgrades', 'essence') +
     homeBtn('openCodex', '📚', 'The Codex', 'All 78 scents in your shop, and every blend you discovered', 'codex') +
+    homeBtn('openStore', '🛍️', 'Shop the Real Scents', 'Every oil in the game is real — order it from The Scent Lab online', 'codex') +
     homeBtn('openTeam', '👥', 'Your Team', 'Your team — play together, crew challenges and gifts', 'team') +
     homeBtn('openShop2', '🏪', 'Second Shop', 'Open your second shop across town', 'shop2') +
     homeBtn('openSeason', '🎟️', 'Season Rewards', 'This season\'s free and premium rewards', 'season') +
@@ -2699,7 +2705,7 @@ function pgCodex() {
   let h = '<div class="tabs">' + tabs.map(([k, t]) => '<button class="tab' + (codexTab === k ? ' on' : '') + '" data-act="codexTab" data-arg="' + k + '">' + t + '</button>').join('') + '</div>';
   if (codexTab === 'scents') {
     h += '<div class="small mute">The shop\'s 78 real oils plus Khamrah and Bleu de Chanel (stocked for your towers).</div><div class="chips" style="margin:8px 0">' + ['All', ...VIBES].map(v => '<button class="chip' + (codexVibe === v ? ' on' : '') + '" data-act="codexVibe" data-arg="' + v + '">' + (VIBE_ICON[v] || '') + ' ' + v + '</button>').join('') + '</div>';
-    h += '<div class="list">' + SCENTS.filter(s => codexVibe === 'All' || s.vibe === codexVibe).map(s => '<div class="item"><span class="small mute" style="width:26px">' + (s.num.startsWith('T') ? '★' : s.num) + '</span><span class="t"><b>' + esc(s.short) + (isRare(s) ? ' 💎' : '') + '</b><small>' + (s.insp ? 'inspired by ' + esc(s.insp) : 'Scent Lab house oil') + '</small></span>' + vibeTag(s.vibe) + '<span class="small" style="width:56px;text-align:right">' + (S.stock[s.id] || 0) + ' left<br><b class="gold">$' + scentPrice(s) + '</b></span></div>').join('') + '</div>';
+    h += '<div class="list">' + SCENTS.filter(s => codexVibe === 'All' || s.vibe === codexVibe).map(s => '<div class="item"><span class="small mute" style="width:26px">' + (s.num.startsWith('T') ? '★' : s.num) + '</span><span class="t"><b>' + esc(s.short) + (isRare(s) ? ' 💎' : '') + '</b><small>' + (s.insp ? 'inspired by ' + esc(s.insp) : 'Scent Lab house oil') + '</small></span>' + vibeTag(s.vibe) + '<span class="small" style="width:56px;text-align:right">' + (S.stock[s.id] || 0) + ' left<br><b class="gold">$' + scentPrice(s) + '</b></span>' + (STORE_PRODUCT[s.id] ? '<a class="buyreal" href="' + storeUrl(s.id) + '" target="_blank" rel="noopener" aria-label="Buy the real ' + esc(s.short) + ' oil">🛒<small>real oil</small></a>' : '') + '</div>').join('') + '</div>';
   } else if (codexTab === 'blends') {
     h += '<div class="list">' + BLENDS.map(b => S.discovered.includes(b.id) ? '<div class="item"><span style="font-size:22px">⚗️</span><span class="t"><b class="gold">' + esc(b.name) + '</b><small>' + esc(SC[b.a].short) + ' + ' + esc(SC[b.b].short) + ' · ' + (S.stock[b.id] || 0) + ' in stock</small></span>' + vibeTag(b.vibe) + '<span class="price">$' + b.price + '</span></div>' : '<div class="item off"><span style="font-size:22px">❔</span><span class="t"><b>Undiscovered blend</b><small>Find it in The Lab</small></span></div>').join('') + '</div>';
   } else if (codexTab === 'customers') {
@@ -2713,6 +2719,7 @@ function pgCodex() {
   return h;
 }
 ACT.codexTab = k => { codexTab = k; refreshPage(); };
+ACT.openStore = () => { window.open(storeUrl(null, 'home'), '_blank', 'noopener'); };
 ACT.codexVibe = v => { codexVibe = v; refreshPage(); };
 
 /* ---------------- ESSENCE ---------------- */
