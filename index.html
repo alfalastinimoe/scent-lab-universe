@@ -650,7 +650,7 @@ const ECON = {
   startGold: 300,
   price: { 1: 14, 2: 20, 3: 30 },        // sell price per bottle by tier; wholesale = half
   wholesale: .5,
-  incensePrice: 25, incenseCost: 8,       // real shop price; Wayne sells 10 for $80
+  incensePrice: 25, incenseCost: 8,       // real shop price; supplier sells 10 for $80
   baseStockCap: 12, capPerShelf: 4,
   dayLength: 120,                        // seconds the shop is open
   baseCustomers: 6, perStar: 2, perSeat: 2,
@@ -664,7 +664,7 @@ const ECON = {
   safeBase: 20, safePerLevel: 5,
   orderStartDay: 3,
   shop2Cost: 2000, shop2Day: 11, shop2Earn: 60, shop2Staff: 40,
-  emergencyRestockCost: 40               // Wayne's 1-bottle-each emergency box when you're nearly out
+  emergencyRestockCost: 40               // supplier's 1-bottle-each emergency box when you're nearly out
 };
 const UPGRADES = {
   shelves: { name: 'More Shelves', ic: '🗄️', desc: 'Hold 4 more bottles of every scent', base: 200 },
@@ -1252,7 +1252,7 @@ const Day = {
     let h = '<div class="row" style="justify-content:space-between;margin-top:6px"><b>' + Pr.ic + ' ' + Pr.name + ' ' + Pr.size + ' — pick ' + (max === 1 ? '1 oil' : '1 to ' + max + ' oils') + ' (' + n + '/' + max + ')</b><button class="chip' + (this.showAll ? ' on' : '') + '" data-act="srvAll">' + (this.showAll ? 'Show suggestions' : 'Show all scents') + '</button></div>';
     if (S.day <= 2) h += '<div class="small mute">Every oil matching what they want = <b class="gold">PERFECT</b>. One oil is fine — mix more only if you like. Uses ' + Pr.use + ' bottle' + (Pr.use > 1 ? 's' : '') + ' of stock, shared between the oils.</div>';
     const list = this.showAll ? allScents().slice().sort((a, b) => VIBES.indexOf(a.vibe) - VIBES.indexOf(b.vibe)) : this.candidates(c, 8);
-    if (!list.length) h += '<div class="card">You are out of stock for this! Restock from Wayne in the morning, or tap "Show all scents".</div>';
+    if (!list.length) h += '<div class="card">You are out of stock for this! Restock from your supplier in the morning, or tap "Show all scents".</div>';
     h += '<div class="list" style="margin-top:6px">' + list.map(s => this.scentRow(s, this.pickSel.includes(s.id), 'srvPick')).join('') + '</div>';
     if (c.pers === 'romantic') h += '<button class="toggle" data-act="srvWrap"><span>✨ Gift-wrap it (Romantics tip big for a perfect wrapped gift)</span><span class="sw' + (this.wrap ? ' on' : '') + '"></span></button>';
     let price = Pr.price; if (price > c.want.budget && c.pers === 'bargain') price = c.want.budget;
@@ -1356,7 +1356,7 @@ const Day = {
   },
   sellIncense() {
     const c = this.serving; if (!c) return;
-    if (S.incense <= 0) { toast('Out of incense — buy more from Wayne in the morning.'); return; }
+    if (S.incense <= 0) { toast('Out of incense — buy more from your supplier in the morning.'); return; }
     S.incense--; closeSheet(); this.serving = null;
     // incense has no scent family, so it's "good" — perfect for someone who came for it
     this.complete(c, c.want.need === 'incense' ? 'perfect' : 'good', this.salePrice(c, 'incense'), { prod: 'incense' });
@@ -1690,7 +1690,7 @@ const Night = {
       const T = TRAPS[k], m = this.trapMax(T, 1), ok = S.gold >= T.cost && S.incense >= T.incense;
       h += '<button class="item' + (ok ? '' : ' off') + '" data-act="placeTrap" data-arg="' + k + '"' + (ok ? '' : ' disabled') + '><span class="dot" style="width:22px;height:22px;background:' + T.color + '"></span><span class="t"><b>' + T.name + '</b><small>' + T.desc + '</small>' +
         '<small>Catches <b>' + m.uses + ' thieves</b> or lasts <b>' + m.life + 's</b> of wave time · slows ' + Math.round(m.slow * 100) + '%' + (m.dps ? ' · ' + m.dps + ' damage/sec' : '') + (T.incense ? ' · uses ' + T.incense + ' 🪔' : '') + '</small>' +
-        (ok ? '' : '<small style="color:#e0575b">' + (S.gold < T.cost ? 'Need $' + T.cost : 'Need ' + T.incense + ' incense — buy it from Wayne in the morning') + '</small>') + '</span><span class="price">$' + T.cost + '</span></button>';
+        (ok ? '' : '<small style="color:#e0575b">' + (S.gold < T.cost ? 'Need $' + T.cost : 'Need ' + T.incense + ' incense — buy it from your supplier in the morning') + '</small>') + '</span><span class="price">$' + T.cost + '</span></button>';
     }
     sheet(h + '</div>');
   },
@@ -1994,7 +1994,7 @@ const Night = {
   maybeDeal() {
     if (Math.random() < .45) {
       const k = pick(['sauvage', 'aventus', 'bleu', 'khamrah', 'erba', 'baccarat']); const T = TOWERS[k];
-      ask('🛒 Shopkeeper\'s Deal', 'Wayne is passing by with a limited-time deal:', [
+      ask('🛒 Shopkeeper\'s Deal', 'Your supplier is passing by with a limited-time deal:', [
         { t: '30% off your next tower', s: 'free — just place a tower before the next wave', v: 'disc' },
         { t: '+3 bottles of ' + SC[T.scent].short + ' for $' + Math.round(SC[T.scent].price * 1.2), s: 'restock a tower scent right now', v: 'stock' },
         { t: 'No thanks', v: 'no', alt: true }],
@@ -2185,7 +2185,7 @@ function recordScore(score, paid) {
 }
 
 /* =========================================================
-   MORNING — Gazette, restock (Wayne), repair, upgrades,
+   MORNING — Gazette, restock (supplier), repair, upgrades,
    staff, bulk orders, Second Shop earnings. Flat bonuses only.
    ========================================================= */
 function makeMarket(day) {
@@ -2280,7 +2280,7 @@ function mGazette() {
 let rsFilter = 'All';
 function mRestock() {
   const totalStock = SCENTS.reduce((a, s) => a + (S.stock[s.id] || 0), 0);
-  let h = '<div class="card"><div class="row"><span style="font-size:30px">🧔🏿</span><div><b>Wayne — Africa Imports</b><div class="small mute">Wholesale is about half the shop price' + (S.flags.wayneMult < 1 ? ' — and Wayne gives you his friends price!' : S.flags.wayneMult > 1 ? ' — Wayne is charging you extra since you haggled hard.' : '.') + '</div></div></div></div>';
+  let h = '<div class="card"><div class="row"><span style="font-size:30px">🧔🏿</span><div><b>Your Supplier — Wholesale</b><div class="small mute">Wholesale is about half the shop price' + (S.flags.wayneMult < 1 ? ' — and your supplier gives you the friends price!' : S.flags.wayneMult > 1 ? ' — your supplier is charging extra since you haggled hard.' : '.') + '</div></div></div></div>';
   if (totalStock < 40) h += '<button class="btn" data-act="emergency">🆘 Emergency box — $' + ECON.emergencyRestockCost + '<small>+2 of every tower scent and +1 of 10 random scents (only when you\'re nearly out)</small></button>';
   h += '<button class="btn alt" data-act="fillLow">Fill every low scent (≤2) up to 4<small>quick restock</small></button>';
   h += '<button class="btn alt" data-act="buyIncense">🪔 10 incense — $' + ECON.incenseCost * 10 + '<small>for sales, gifts and Incense Smoke traps</small></button>';
@@ -2354,7 +2354,7 @@ ACT.emergency = () => {
   S.gold -= ECON.emergencyRestockCost;
   Object.values(TOWERS).forEach(t => { if (t.scent) S.stock[t.scent] = Math.min(stockCap(), (S.stock[t.scent] || 0) + 2); });
   for (let i = 0; i < 10; i++) { const s = pick(SCENTS); S.stock[s.id] = Math.min(stockCap(), (S.stock[s.id] || 0) + 1); }
-  sfx('unlock'); toast('📦 Wayne dropped off an emergency box!'); save(); refreshPage();
+  sfx('unlock'); toast('📦 Your supplier dropped off an emergency box!'); save(); refreshPage();
 };
 ACT.buyIncense = () => { const c = ECON.incenseCost * 10; if (S.gold < c) return toast('Not enough gold.'); S.gold -= c; S.incense += 10; sfx('coin'); save(); refreshPage(); };
 ACT.repairAll = () => { const c = S.damage * ECON.repairPerPoint; if (S.gold < c) return; S.gold -= c; S.damage = 0; sfx('unlock'); toast('🔧 All fixed!'); save(); refreshPage(); };
@@ -2706,8 +2706,8 @@ function showPrize(pr) {
 
 /* ---------------- story & dialogue (10 story days) ---------------- */
 const NPC = {
-  wayne: { name: 'Wayne · Africa Imports', look: { skin: '#5c3a21', hair: '#111', shirt: '#2f6b3a', pants: '#222' } },
-  jason: { name: 'Jason · big client', look: { skin: '#e0ac69', hair: '#3b2414', shirt: '#2a2a3a', pants: '#111' } },
+  wayne: { name: 'Your Supplier · Wholesale', look: { skin: '#5c3a21', hair: '#111', shirt: '#2f6b3a', pants: '#222' } },
+  jason: { name: 'Big Client', look: { skin: '#e0ac69', hair: '#3b2414', shirt: '#2a2a3a', pants: '#111' } },
   king: { name: 'The Knockoff King', look: { skin: '#b07850', hair: '#111', shirt: '#6b1020', pants: '#2a0810', hat: '#d8b45a' } },
   nasim: { name: 'Nasim "The Nose"', look: { skin: '#8fb6ff', hair: '#d8b45a', shirt: '#2b2b55', pants: '#111' } }
 };
@@ -2717,11 +2717,11 @@ function storyDayStart() {
   const d = S.day;
   const later = f => setTimeout(() => { if (Engine.mode === Day) f(); }, 700);
   if (d === 1 && storyOnce('d1')) later(() => say('nasim', 'Welcome to <b>The Scent Lab</b>, Mohamad! I\'m Nasim, your AI nose. By day we serve customers — tap them, listen to what they need, and sell them the right thing — an oil roller, a perfume spray or incense — made with oils that match their vibe. By night, thieves come for the shop… and we fight back with our perfumes. Ready?', [{ t: 'Let\'s open the shop!', v: 1 }], () => toast('👆 Tap the first customer', 3000)));
-  if (d === 2 && storyOnce('d2')) later(() => say('wayne', 'Mohamad, my brother! New shipment from Africa Imports just landed. Before I write up your prices… how are we doing business?', [
-    { t: '🤝 "Family first, Wayne. I trust you."', s: 'Wayne will give you his friends price (10% cheaper restocks)', v: 'nice' },
+  if (d === 2 && storyOnce('d2')) later(() => say('wayne', 'Mohamad, my brother! New shipment just landed. Before I write up your prices… how are we doing business?', [
+    { t: '🤝 "Family first, my friend. I trust you."', s: 'Your supplier will give you the friends price (10% cheaper restocks)', v: 'nice' },
     { t: '💪 "Give me your lowest price or I walk."', s: '+5 free bottles now, but his prices go up 12%', v: 'haggle' },
     { t: '🙂 "Normal prices are fine."', s: 'no change', v: 'neutral' }],
-    v => { S.choices.wayne = v; S.flags.wayneMult = v === 'nice' ? .9 : v === 'haggle' ? 1.12 : 1; if (v === 'haggle') { for (let i = 0; i < 5; i++) { const s = pick(SCENTS); S.stock[s.id] = Math.min(stockCap(), (S.stock[s.id] || 0) + 1); } toast('+5 bottles'); } else if (v === 'nice') toast('Wayne smiles. Restocks are 10% cheaper.'); save(); }));
+    v => { S.choices.wayne = v; S.flags.wayneMult = v === 'nice' ? .9 : v === 'haggle' ? 1.12 : 1; if (v === 'haggle') { for (let i = 0; i < 5; i++) { const s = pick(SCENTS); S.stock[s.id] = Math.min(stockCap(), (S.stock[s.id] || 0) + 1); } toast('+5 bottles'); } else if (v === 'nice') toast('Your supplier smiles. Restocks are 10% cheaper.'); save(); }));
   if (d === 3 && storyOnce('d3')) later(() => say('king', 'A note slides under the door: <i>"Nice little shop. Real oils, real customers… I sell fakes for half the price, and I don\'t like competition. My crew will be visiting. — The Knockoff King"</i>', [
     { t: '😤 "Bring it on."', s: 'tonight\'s thieves are angrier — but each one pays +$2', v: 'brave' },
     { t: '🔒 "Leave my shop alone."', s: 'play it safe', v: 'calm' }],
@@ -2730,18 +2730,18 @@ function storyDayStart() {
     { t: '✅ "Deal — Day 6."', s: '$600, due Day 6', v: 'yes' },
     { t: '⏳ "Give me until Day 7."', s: '$450, due Day 7', v: 'slow' },
     { t: '❌ "Not this time."', s: 'no order', v: 'no', alt: true }],
-    v => { S.choices.jason = v; if (v !== 'no') { S.orders.push({ id: 'jason', client: 'Jason', what: 'Launch party', vibe: 'Fresh', qty: 15, due: v === 'yes' ? 6 : 7, pay: v === 'yes' ? 600 : 450, jason: true }); toast('📋 Order added — deliver it from the Morning screen.'); } save(); }));
+    v => { S.choices.jason = v; if (v !== 'no') { S.orders.push({ id: 'jason', client: 'Big Client', what: 'Launch party', vibe: 'Fresh', qty: 15, due: v === 'yes' ? 6 : 7, pay: v === 'yes' ? 600 : 450, jason: true }); toast('📋 Order added — deliver it from the Morning screen.'); } save(); }));
   if (d === 5 && storyOnce('d5')) later(() => say('nasim', 'Bad news, Mohamad. My sensors smell <b>gold-plated cologne</b> coming down Arden Way… The Knockoff King himself is coming tonight. Save your gold for strong towers!', [{ t: 'We\'ll be ready.', v: 1 }], () => { }));
   if (d === 6 && storyOnce('d6')) later(() => { const price = Math.round(150 * (S.flags.wayneMult || 1)); say('wayne', 'Psst. I got something special — <b>rare oud oils</b>. +3 bottles each of Oud for Greatness, Baccarat Rouge and Blue Egyptian Musk. For you: <b>$' + price + '</b>.', [{ t: 'Buy it — $' + price, s: 'stock up your heavy towers', v: 'buy' }, { t: 'Pass', v: 'pass', alt: true }], v => { if (v === 'buy') { if (S.gold >= price) { S.gold -= price; ['s33', 's51', 's9a'].forEach(id => S.stock[id] = Math.min(stockCap(), (S.stock[id] || 0) + 3)); toast('+9 rare bottles!'); updHud(); } else toast('Not enough gold.'); } save(); }); });
   if (d === 7 && storyOnce('d7')) later(() => {
-    if (S.flags.jasonDone) say('jason', 'Mohamad — my party was a HIT. Everyone asked where the scents came from. I\'m sending my whole office your way!', [{ t: '🙏 Thank you, Jason!', s: '+3 customers every day from now on, +0.2 stars', v: 1 }], () => { S.flags.jasonBonus = 3; addStars(.2); save(); });
+    if (S.flags.jasonDone) say('jason', 'Mohamad — my party was a HIT. Everyone asked where the scents came from. I\'m sending my whole office your way!', [{ t: '🙏 Thank you!', s: '+3 customers every day from now on, +0.2 stars', v: 1 }], () => { S.flags.jasonBonus = 3; addStars(.2); save(); });
     else if (S.choices.jason && S.choices.jason !== 'no') say('jason', S.flags.jasonFail ? 'You missed my order, Mohamad. I had to leave a review… sorry.' : 'Don\'t forget my order — it\'s due soon!', [{ t: S.flags.jasonFail ? 'I\'ll make it right.' : 'On it!', v: 1 }], () => { });
   });
   if (d === 8 && storyOnce('d8')) later(() => say('king', '<i>Your phone buzzes. A blocked number.</i> "You beat my boys on Night 5. Cute. On <b>Night 10</b> I\'m coming with everything. Your shop will be MINE."', [
     { t: '🪔 Set incense traps', s: '+8 incense for Incense Smoke traps', v: 'trap' },
     { t: '📞 Call the neighbors', s: 'a VIP customer may come help on Night 10', v: 'neighbors' }],
     v => { S.choices.king2 = v; if (v === 'trap') S.incense += 8; else S.flags.neighbors = true; save(); }));
-  if (d === 9 && storyOnce('d9')) later(() => { if (S.choices.wayne === 'nice') say('wayne', 'Heard about the King, brother. Family helps family — here, <b>5 Blue Egyptian Musk</b> on the house.', [{ t: '❤️ Thank you, Wayne!', v: 1 }], () => { S.stock.s9a = Math.min(stockCap(), (S.stock.s9a || 0) + 5); save(); }); else say('nasim', 'One more day until Night 10. Restock your tower scents tomorrow morning and save gold for Blue Egyptian Musk!', [{ t: 'Got it.', v: 1 }], () => { }); });
+  if (d === 9 && storyOnce('d9')) later(() => { if (S.choices.wayne === 'nice') say('wayne', 'Heard about the King, brother. Family helps family — here, <b>5 Blue Egyptian Musk</b> on the house.', [{ t: '❤️ Thank you, my friend!', v: 1 }], () => { S.stock.s9a = Math.min(stockCap(), (S.stock.s9a || 0) + 5); save(); }); else say('nasim', 'One more day until Night 10. Restock your tower scents tomorrow morning and save gold for Blue Egyptian Musk!', [{ t: 'Got it.', v: 1 }], () => { }); });
   if (d === 10 && storyOnce('d10')) later(() => say('nasim', 'This is it. Tonight is <b>Night 10 — BRUTAL</b>. Most shops lose the first time — and that\'s okay. If we fall, we come back stronger. Let\'s make our customers proud.', [{ t: '🔥 Let\'s do this.', v: 1 }], () => { }));
 }
 function storyMorning(rep) { /* morning story beats are delivered through the Gazette news */ }
