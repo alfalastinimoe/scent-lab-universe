@@ -1030,7 +1030,7 @@ const PRIZES = {
 const VAULT = [
   { sec: 'Gold packs', items: [['gold500', '500 gold', 0.99, '💰'], ['gold2000', '2,000 gold', 2.99, '💰'], ['gold4000', '4,000 gold', 4.99, '💰'], ['gold10000', '10,000 gold', 9.99, '💰']] },
   { sec: 'Exclusive endgame towers', note: 'Real money only. Paid towers never count in prize contests or the prize leaderboard.', items: [['goldenoud', 'The Golden Oud — massive damage, slows everything nearby', 4.99, '🏺'], ['royalmusk', 'The Royal Musk — chain lightning, briefly stuns bosses', 9.99, '⚡']] },
-  { sec: 'Skins & characters', items: [['skin_gold', 'Golden bottle skin for all towers', 2.99, '✨'], ['nasim', 'Nasim "The Nose" — Delivery Run character', 1.99, '👃'], ['janna_outfit', "Janna's shop outfit", 1.99, '👗'], ['skin_onyx', 'Black Onyx bottle skin', 4.99, '🖤']] },
+  { sec: 'Skins & characters', items: [['skin_gold', 'Golden bottle skin for all towers', 2.99, '✨'], ['nasim', 'Nasim "The Nose" — Delivery Run character', 1.99, '👃'], ['janna_outfit', "Sage's shop outfit", 1.99, '👗'], ['skin_onyx', 'Black Onyx bottle skin', 4.99, '🖤']] },
   { sec: 'Season', items: [['pass', 'Premium Season Pass — premium reward track (gold + exclusive skin)', 4.99, '🎟️']] },
   { sec: 'Convenience', items: [['doublegold', 'Double Gold Day — 2x gold for 24 hours', 0.99, '⏫'], ['restock', 'Instant Restock — fill every scent', 1.99, '📦'], ['safehp', 'Extra Safe Health — +5 safe health tonight (once a day)', 0.99, '🔐'], ['fasttrack', 'Second Shop Fast-Track — open it on Day 7', 9.99, '🏪']] },
   { sec: 'Bundles', items: [['starter', 'Shop Starter Bundle — 1,000 gold + rare tower skin (one time)', 2.99, '🎁']] }
@@ -1043,7 +1043,7 @@ const TEAMMATES = ['Layla (AI)', 'Andre (AI)', 'Priya (AI)', 'Omar (AI)'];
 /* ---------- RUNNER ---------- */
 const RUNNERS = {
   mohamad: { name: 'Mohamad', look: { skin: '#c68642', hair: '#111', shirt: '#111', pants: '#2a2a3a' }, hat: null, desc: 'The owner himself. Always unlocked.' },
-  janna: { name: 'Janna', look: { skin: '#e0ac69', hair: '#3b2414', shirt: '#d8b45a', pants: '#2a2a3a' }, hat: null, desc: 'Unlock: score 2,000 in one run.' },
+  janna: { name: 'Sage', look: { skin: '#e0ac69', hair: '#3b2414', shirt: '#d8b45a', pants: '#2a2a3a' }, hat: null, desc: 'Unlock: score 2,000 in one run.' },
   nasim: { name: 'Nasim "The Nose"', look: { skin: '#8fb6ff', hair: '#d8b45a', shirt: '#2b2b55', pants: '#111' }, hat: null, desc: 'The AI nose. Vault character.' }
 };
 
@@ -3382,7 +3382,7 @@ const Runner = {
     S.runScores.push({ score, d: todayKey(), w: weekKey(), m: monthKey(), ts: Date.now() }); if (S.runScores.length > 200) S.runScores = S.runScores.slice(-200);
     S.season.xp += Math.round(score / 40);
     let unlock = '';
-    if (score >= 2000 && !S.runner.janna) { S.runner.janna = true; unlock = '<div class="notice">🎉 <b>Janna unlocked!</b> Pick her as your runner next time.</div>'; sfx('unlock'); }
+    if (score >= 2000 && !S.runner.janna) { S.runner.janna = true; unlock = '<div class="notice">🎉 <b>Sage unlocked!</b> Pick her as your runner next time.</div>'; sfx('unlock'); }
     progressDaily('runScore', score, null, true);
     submitScore('run', score, false);
     checkAch(); save(true);
@@ -3485,7 +3485,7 @@ function startRun() {
     return { t: (have ? '' : '🔒 ') + R.name + (S.runner.char === k ? ' ✓' : ''), s: R.desc, v: have ? k : 'locked:' + k, alt: !have };
   });
   ask('🚚 Delivery Run', 'Run perfume orders across Sacramento. Your score turns into <b>gold and stock</b>. Best today: <b>' + fmt(bestRun('d')) + '</b>. Pick your runner:', opts, v => {
-    if (v.startsWith('locked:')) { toast(v.endsWith('janna') ? 'Score 2,000 in one run to unlock Janna.' : 'Nasim is a Vault character.'); return; }
+    if (v.startsWith('locked:')) { toast(v.endsWith('janna') ? 'Score 2,000 in one run to unlock Sage.' : 'Nasim is a Vault character.'); return; }
     S.runner.char = v; save(); Engine.setMode(Runner);
   });
 }
